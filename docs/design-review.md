@@ -80,7 +80,7 @@ Status: analysis only. Nothing here is fixed yet.
 
 ## Health and Finances
 
-1. **Pages promise but can't be acted on.** A "Tell me when it's ready" is pointless for a
+1. **[Fixed in design 2026-12-20] Pages promise but can't be acted on.** A "Tell me when it's ready" is pointless for a
    personal app. Better: one line on what would unlock it (for example "after 3 weeks of
    using Career daily") so the page states a real condition.
 
