@@ -17,14 +17,14 @@ export default function Soon({ area }: { area: keyof typeof content }) {
   const c = content[area]
   return (
     <div className="soon-wrap">
-      <div className="soon">
+      <div className="soon-box">
         <div className="soon-hero">
           <span className="soon-icon" style={{ background: c.tint, color: c.color }}>
             <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={icons[area]} /></svg>
           </span>
           <div className="stack" style={{ gap: 6 }}>
             <h1>{c.title}</h1>
-            <p className="sub">Coming after Career</p>
+            <p className="sub">Unlocks after 3 weeks of using Career daily</p>
           </div>
           <p>{c.body}</p>
         </div>

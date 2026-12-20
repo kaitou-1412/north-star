@@ -1,27 +1,42 @@
 import { useState } from 'react'
 import { api, type WindowStat } from '../api'
-import { Problem, Ring, useData } from '../ui'
+import { Ring, SectionError, Skeleton, useData } from '../ui'
 
 export default function Usage() {
-  const { data: u, error, refresh } = useData(api.usage)
+  const { data: u, error, refresh, slow } = useData(api.usage)
   const [loading, setLoading] = useState(false)
+  const [checked, setChecked] = useState(false)
   const reload = async () => {
     setLoading(true)
     await refresh()
     setLoading(false)
+    setChecked(true)
   }
-  if (!u) return <div className="page"><Problem error={error} />{!error && <p className="meta">Reading your Claude Code logs…</p>}</div>
+  if (!u) {
+    if (error) return <div className="page"><SectionError what="your Claude usage" error={error} retry={refresh} /></div>
+    return <div className="page">{slow && <Skeleton blocks={2} />}</div>
+  }
+  const stale = u.pill.stale
+  const updated = stale ? (checked ? `Checked again: still ${u.pill.age_text} old` : u.updated) : u.updated
 
   return (
     <div className="page">
       <header className="header-row">
         <div className="stack" style={{ gap: 6 }}>
           <h1 className="title">Claude usage</h1>
-          <p className="lede" style={{ margin: 0 }}>Pro plan · {u.updated}</p>
+          <p className="lede" style={{ margin: 0 }}>Pro plan · <span className={stale ? 'warn-text' : undefined}>{updated}</span></p>
         </div>
         <button className="pill secondary" onClick={reload} disabled={loading}>{loading ? 'Refreshing…' : 'Refresh'}</button>
       </header>
-      <Problem error={error} />
+      {stale && (
+        <div className="banner" role="status">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="var(--warn)" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></svg>
+          <div className="banner-body">
+            <p className="title2">These numbers are {u.pill.age_text} old</p>
+            <p>They update whenever Claude Code runs, through its status line. Anything you’ve used since isn’t counted, so you may have less left than this shows. Refresh only re-reads the last snapshot.</p>
+          </div>
+        </div>
+      )}
 
       <section aria-labelledby="sum-h" className="card stand">
         <div className="stack" style={{ gap: 8 }}>
@@ -31,7 +46,7 @@ export default function Usage() {
         </div>
         {u.has_limits && (
           <div className="stack" style={{ gap: 10 }}>
-            <span className="meta" style={{ fontWeight: 600 }}>Left in this session, roughly</span>
+            <span className="meta" style={{ fontWeight: 600 }}>{u.left_label}</span>
             <div className="caps">
               {u.capacity.map((c) => (
                 <div key={c.unit} className="cap">
@@ -47,8 +62,8 @@ export default function Usage() {
       <section aria-labelledby="lim-h" className="stack">
         <h2 id="lim-h" className="section" style={{ padding: '0 4px' }}>Limits</h2>
         <div className="limits">
-          <LimitCard w={u.session} />
-          <LimitCard w={u.week} />
+          <LimitCard w={u.session} stale={stale} />
+          <LimitCard w={u.week} stale={stale} />
           <div className="card limit">
             <div className="limit-top" style={{ flexDirection: 'column', alignItems: 'flex-start', justifyContent: 'center', gap: 4 }}>
               <h3>This month</h3>
@@ -104,13 +119,16 @@ export default function Usage() {
   )
 }
 
-function LimitCard({ w }: { w: WindowStat }) {
+function LimitCard({ w, stale }: { w: WindowStat; stale: boolean }) {
+  const p = w.percent ?? 0
+  const color = p >= 95 ? 'var(--bad)' : p >= 80 ? 'var(--warn)' : 'var(--accent)'
+  const ink = p >= 95 ? 'var(--bad)' : p >= 80 ? 'var(--warn-text)' : undefined
   return (
     <div className="card limit">
-      <div className="limit-top">
+      <div className={'limit-top' + (stale ? ' stale' : '')}>
         <div className="ring-wrap" role="img" aria-label={w.percent === null ? 'No data yet' : `${w.percent}% used`}>
-          <Ring pct={(w.percent ?? 0) / 100} size={88} stroke={10} />
-          <div className="ring-label"><strong style={{ fontSize: 22 }}>{w.percent === null ? 'No data' : `${w.percent}%`}</strong></div>
+          <Ring pct={p / 100} size={88} stroke={10} color={color} />
+          <div className="ring-label"><strong style={{ fontSize: 22, color: ink }}>{w.percent === null ? 'No data' : `${w.percent}%`}</strong></div>
         </div>
         <div className="stack" style={{ gap: 4, minWidth: 0 }}>
           <h3>{w.title}</h3>

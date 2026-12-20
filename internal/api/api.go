@@ -31,6 +31,7 @@ type Server struct {
 	ChatDir    string // Claude Code working directory used for chats and sends
 	Web        fs.FS  // built UI (index.html at the root)
 	Log        *slog.Logger
+	Prep       *app.PrepFiles
 }
 
 // Routes returns the HTTP handler.
@@ -43,15 +44,33 @@ func (s *Server) Routes() http.Handler {
 		r.Post("/plan-day", s.planDay)
 		r.Post("/tasks/{id}/done", s.taskDone)
 		r.Post("/tasks/{id}/skip", s.taskSkip)
+		r.Post("/tasks/{id}/unskip", s.taskUnskip)
+		r.Post("/day-time", s.dayTime)
 		r.Get("/career", s.career)
 		r.Post("/applications", s.addApplication)
+		r.Put("/applications/{id}", s.saveApplication)
+		r.Delete("/applications/{id}", s.deleteApplication)
 		r.Post("/applications/{id}/complete", s.completeNext)
+		r.Post("/applications/{id}/close", s.closeApplication)
+		r.Post("/milestones/{id}/add", s.addMilestone)
+		r.Put("/routine", s.saveRoutine)
 		r.Post("/metrics", s.logMetric)
+		r.Delete("/metrics/{id}", s.deleteMetric)
+		r.Get("/prep", s.prep)
+		r.Post("/prep/reviews", s.addReview)
+		r.Delete("/prep/reviews/{id}", s.deleteReview)
+		r.Post("/prep/practice", s.setPractice)
+		r.Get("/ai", s.ai)
+		r.Put("/learning/{key}", s.setLearning)
 		r.Post("/inbox", s.createInbox)
+		r.Get("/inbox/recent", s.recentInbox)
 		r.Get("/inbox/{id}", s.getInbox)
 		r.Post("/inbox/{id}/apply", s.applyInbox)
 		r.Post("/inbox/{id}/undo", s.undoInbox)
 		r.Post("/inbox/{id}/dismiss", s.dismissInbox)
+		r.Post("/inbox/{id}/cancel", s.cancelInbox)
+		r.Post("/inbox/{id}/queue", s.queueInbox)
+		r.Post("/inbox/{id}/unqueue", s.unqueueInbox)
 		r.Get("/usage", s.usage)
 		r.Get("/limits", s.limits)
 	})
@@ -163,7 +182,7 @@ func (s *Server) taskSkip(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) career(w http.ResponseWriter, r *http.Request) {
-	c, err := app.BuildCareer(r.Context(), s.Store)
+	c, err := app.BuildCareer(r.Context(), s.Store, s.Prep)
 	if err != nil {
 		s.fail(w, http.StatusInternalServerError, err)
 		return
@@ -177,8 +196,303 @@ func (s *Server) addApplication(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, http.StatusBadRequest, err)
 		return
 	}
-	_, err := s.Store.AddApplication(r.Context(), s.Store.DB, a)
+	id, err := s.Store.AddApplication(r.Context(), s.Store.DB, a)
+	if err != nil {
+		s.fail(w, http.StatusBadRequest, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]int64{"id": id})
+}
+
+func (s *Server) saveApplication(w http.ResponseWriter, r *http.Request) {
+	id, err := idParam(r)
+	if err != nil {
+		s.fail(w, http.StatusBadRequest, err)
+		return
+	}
+	var a store.Application
+	if err := decode(r, &a); err != nil {
+		s.fail(w, http.StatusBadRequest, err)
+		return
+	}
+	a.ID = id
+	s.ok(w, s.Store.SaveApplication(r.Context(), s.Store.DB, a))
+}
+
+func (s *Server) deleteApplication(w http.ResponseWriter, r *http.Request) {
+	id, err := idParam(r)
+	if err != nil {
+		s.fail(w, http.StatusBadRequest, err)
+		return
+	}
+	s.ok(w, s.Store.DeleteApplication(r.Context(), s.Store.DB, id))
+}
+
+func (s *Server) closeApplication(w http.ResponseWriter, r *http.Request) {
+	id, err := idParam(r)
+	if err != nil {
+		s.fail(w, http.StatusBadRequest, err)
+		return
+	}
+	var b struct {
+		Reason string `json:"reason"`
+	}
+	if err := decode(r, &b); err != nil {
+		s.fail(w, http.StatusBadRequest, err)
+		return
+	}
+	s.ok(w, s.Store.CloseApplication(r.Context(), id, b.Reason))
+}
+
+func (s *Server) addMilestone(w http.ResponseWriter, r *http.Request) {
+	id, err := idParam(r)
+	if err != nil {
+		s.fail(w, http.StatusBadRequest, err)
+		return
+	}
+	var b struct {
+		Delta float64 `json:"delta"`
+	}
+	if err := decode(r, &b); err != nil || (b.Delta != 1 && b.Delta != -1) {
+		s.fail(w, http.StatusBadRequest, errors.New("delta must be 1 or -1"))
+		return
+	}
+	m, err := s.Store.AddToMilestone(r.Context(), id, b.Delta)
+	if err != nil {
+		s.fail(w, http.StatusBadRequest, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, m)
+}
+
+func (s *Server) saveRoutine(w http.ResponseWriter, r *http.Request) {
+	var b struct {
+		Items  []store.RoutineItem `json:"items"`
+		Budget store.Budget        `json:"budget"`
+	}
+	if err := decode(r, &b); err != nil {
+		s.fail(w, http.StatusBadRequest, err)
+		return
+	}
+	s.ok(w, s.Store.SaveRoutine(r.Context(), b.Items, b.Budget))
+}
+
+func (s *Server) taskUnskip(w http.ResponseWriter, r *http.Request) {
+	id, err := idParam(r)
+	if err != nil {
+		s.fail(w, http.StatusBadRequest, err)
+		return
+	}
+	var b struct {
+		SkippedAt string `json:"skipped_at"`
+	}
+	if err := decode(r, &b); err != nil {
+		s.fail(w, http.StatusBadRequest, err)
+		return
+	}
+	s.ok(w, s.Store.SetSkipped(r.Context(), id, b.SkippedAt))
+}
+
+// dayTime changes today's time for tasks (adjust_min, in 30-minute steps) and/or the stop-by time.
+func (s *Server) dayTime(w http.ResponseWriter, r *http.Request) {
+	var b struct {
+		AdjustMin *int    `json:"adjust_min"`
+		StopBy    *string `json:"stop_by"`
+	}
+	if err := decode(r, &b); err != nil {
+		s.fail(w, http.StatusBadRequest, err)
+		return
+	}
+	ctx := r.Context()
+	if b.AdjustMin != nil {
+		if *b.AdjustMin < -24*60 || *b.AdjustMin > 24*60 {
+			s.fail(w, http.StatusBadRequest, errors.New("adjust_min out of range"))
+			return
+		}
+		if err := s.Store.SetSetting(ctx, "adjust:"+s.Store.Today(), strconv.Itoa(*b.AdjustMin)); err != nil {
+			s.fail(w, http.StatusInternalServerError, err)
+			return
+		}
+	}
+	if b.StopBy != nil {
+		if _, err := time.Parse("15:04", *b.StopBy); err != nil {
+			s.fail(w, http.StatusBadRequest, errors.New("stop_by must be HH:MM"))
+			return
+		}
+		if err := s.Store.SetSetting(ctx, "stop_by", *b.StopBy); err != nil {
+			s.fail(w, http.StatusInternalServerError, err)
+			return
+		}
+	}
+	s.ok(w, nil)
+}
+
+func (s *Server) deleteMetric(w http.ResponseWriter, r *http.Request) {
+	id, err := idParam(r)
+	if err != nil {
+		s.fail(w, http.StatusBadRequest, err)
+		return
+	}
+	_, err = s.Store.DB.ExecContext(r.Context(), `DELETE FROM metrics WHERE id = ? AND source = 'manual'`, id)
 	s.ok(w, err)
+}
+
+func (s *Server) prep(w http.ResponseWriter, r *http.Request) {
+	p, err := app.BuildPrep(r.Context(), s.Store, s.Prep)
+	if err != nil {
+		writeJSON(w, http.StatusOK, map[string]any{"error": err.Error(), "path": p.Path})
+		return
+	}
+	writeJSON(w, http.StatusOK, p)
+}
+
+func (s *Server) addReview(w http.ResponseWriter, r *http.Request) {
+	var b struct {
+		EntryID string `json:"entry_id"`
+		Rating  string `json:"rating"`
+	}
+	if err := decode(r, &b); err != nil {
+		s.fail(w, http.StatusBadRequest, err)
+		return
+	}
+	rv, err := s.Store.AddReview(r.Context(), b.EntryID, b.Rating)
+	if err != nil {
+		s.fail(w, http.StatusBadRequest, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"id": rv.ID, "due_on": rv.DueOn()})
+}
+
+func (s *Server) deleteReview(w http.ResponseWriter, r *http.Request) {
+	id, err := idParam(r)
+	if err != nil {
+		s.fail(w, http.StatusBadRequest, err)
+		return
+	}
+	s.ok(w, s.Store.DeleteReview(r.Context(), id))
+}
+
+func (s *Server) setPractice(w http.ResponseWriter, r *http.Request) {
+	var b struct {
+		EntryID string `json:"entry_id"`
+		Item    string `json:"item"`
+		Done    bool   `json:"done"`
+	}
+	if err := decode(r, &b); err != nil || b.EntryID == "" || b.Item == "" {
+		s.fail(w, http.StatusBadRequest, errors.New("entry_id and item are required"))
+		return
+	}
+	s.ok(w, s.Store.SetPractice(r.Context(), b.EntryID, b.Item, b.Done))
+}
+
+func (s *Server) ai(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	goals, err := s.Store.Goals(ctx)
+	if err != nil {
+		s.fail(w, http.StatusInternalServerError, err)
+		return
+	}
+	var goal *store.Goal
+	for i := range goals {
+		if goals[i].Measure == "proof" {
+			goal = &goals[i]
+			break
+		}
+	}
+	if goal == nil {
+		writeJSON(w, http.StatusOK, map[string]any{"goal": nil, "items": []store.LearningItem{}})
+		return
+	}
+	items, err := s.Store.Learning(ctx, goal.Key)
+	if err != nil {
+		s.fail(w, http.StatusInternalServerError, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"goal": goal, "items": items, "next": app.LearningNext(items), "segments": app.LearningSegments(items)})
+}
+
+func (s *Server) setLearning(w http.ResponseWriter, r *http.Request) {
+	var st store.LearningState
+	if err := decode(r, &st); err != nil {
+		s.fail(w, http.StatusBadRequest, err)
+		return
+	}
+	it, err := s.Store.SetLearningState(r.Context(), chi.URLParam(r, "key"), st)
+	if err != nil {
+		s.fail(w, http.StatusBadRequest, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, it)
+}
+
+func (s *Server) recentInbox(w http.ResponseWriter, r *http.Request) {
+	items, err := s.Store.RecentInbox(r.Context(), 5)
+	if err != nil {
+		s.fail(w, http.StatusInternalServerError, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, items)
+}
+
+func (s *Server) cancelInbox(w http.ResponseWriter, r *http.Request) {
+	id, err := idParam(r)
+	if err != nil {
+		s.fail(w, http.StatusBadRequest, err)
+		return
+	}
+	stopped, err := s.Store.CancelInbox(r.Context(), id)
+	if err != nil {
+		s.fail(w, http.StatusInternalServerError, err)
+		return
+	}
+	if stopped {
+		s.Runner.Cancel(id)
+	}
+	s.ok(w, nil)
+}
+
+// queueInbox sends a failed note again when the usage limit resets.
+func (s *Server) queueInbox(w http.ResponseWriter, r *http.Request) {
+	id, err := idParam(r)
+	if err != nil {
+		s.fail(w, http.StatusBadRequest, err)
+		return
+	}
+	at := usage.NextReset(usage.LoadLimits(s.LimitsPath, s.Store.Now()), s.Store.Now())
+	if err := s.Store.QueueInbox(r.Context(), id, at); err != nil {
+		s.fail(w, http.StatusBadRequest, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"send_at": at.Format(time.RFC3339), "label": at.Format("3:04 PM")})
+}
+
+func (s *Server) unqueueInbox(w http.ResponseWriter, r *http.Request) {
+	id, err := idParam(r)
+	if err != nil {
+		s.fail(w, http.StatusBadRequest, err)
+		return
+	}
+	s.ok(w, s.Store.UnqueueInbox(r.Context(), id))
+}
+
+// RunQueued sends queued notes whose time has come. It runs until ctx ends.
+func (s *Server) RunQueued(ctx context.Context) {
+	t := time.NewTicker(30 * time.Second)
+	defer t.Stop()
+	for {
+		items, err := s.Store.ClaimDueQueued(ctx)
+		if err != nil {
+			s.Log.Error("claim queued notes", "err", err)
+		}
+		for _, it := range items {
+			go s.Runner.Run(it.ID, it.Note)
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+		}
+	}
 }
 
 func (s *Server) completeNext(w http.ResponseWriter, r *http.Request) {
@@ -272,15 +586,9 @@ func (s *Server) dismissInbox(w http.ResponseWriter, r *http.Request) {
 	s.ok(w, s.Store.DismissInbox(r.Context(), id))
 }
 
-// limits is the cheap call behind the top-right Claude pill.
+// limits is the cheap call behind the top-right Claude button.
 func (s *Server) limits(w http.ResponseWriter, r *http.Request) {
-	l := usage.LoadLimits(s.LimitsPath, s.Store.Now())
-	var pct *int
-	if l != nil && l.FiveHour != nil {
-		v := int(l.FiveHour.UsedPercentage + 0.5)
-		pct = &v
-	}
-	writeJSON(w, http.StatusOK, map[string]*int{"session_pct": pct})
+	writeJSON(w, http.StatusOK, usage.Pill(usage.LoadLimits(s.LimitsPath, s.Store.Now()), s.Store.Now()))
 }
 
 func (s *Server) usage(w http.ResponseWriter, r *http.Request) {

@@ -3,6 +3,7 @@
 //	north-star serve                 run the web app on http://127.0.0.1:7474
 //	north-star mcp                   serve the MCP tools over stdio (Claude Code starts this)
 //	north-star seed <file.json>      load a seed file into an empty database
+//	north-star import <file.json>    load goals, a learning path and other plan data (safe to repeat)
 //	north-star config <key> [value]  read or set a setting (e.g. claude_cwd)
 //	north-star statusline            Claude Code status line: saves plan limits, prints a short line
 //
@@ -26,6 +27,7 @@ import (
 	"time"
 
 	"github.com/kaitou-1412/north-star/internal/api"
+	"github.com/kaitou-1412/north-star/internal/app"
 	"github.com/kaitou-1412/north-star/internal/claude"
 	"github.com/kaitou-1412/north-star/internal/mcp"
 	"github.com/kaitou-1412/north-star/internal/store"
@@ -33,7 +35,7 @@ import (
 	"github.com/kaitou-1412/north-star/web"
 )
 
-const version = "0.1.0"
+const version = "0.2.0"
 
 func main() {
 	if err := run(os.Args[1:]); err != nil {
@@ -68,9 +70,9 @@ func run(args []string) error {
 	switch cmd {
 	case "statusline":
 		return statusline(os.Stdin, os.Stdout, *dataDir)
-	case "serve", "mcp", "seed", "config":
+	case "serve", "mcp", "seed", "import", "config":
 	default:
-		return fmt.Errorf("unknown command %q (serve, mcp, seed, config, statusline)", cmd)
+		return fmt.Errorf("unknown command %q (serve, mcp, seed, import, config, statusline)", cmd)
 	}
 
 	st, err := store.Open(*dbPath)
@@ -82,7 +84,7 @@ func run(args []string) error {
 
 	switch cmd {
 	case "mcp":
-		return (&mcp.Server{Store: st, Version: version}).Serve(ctx, os.Stdin, os.Stdout)
+		return (&mcp.Server{Store: st, Prep: &app.PrepFiles{}, Version: version}).Serve(ctx, os.Stdin, os.Stdout)
 	case "seed":
 		if fs.NArg() != 1 {
 			return errors.New("usage: north-star seed <file.json>")
@@ -91,6 +93,15 @@ func run(args []string) error {
 			return err
 		}
 		fmt.Println("seeded", *dbPath)
+		return nil
+	case "import":
+		if fs.NArg() != 1 {
+			return errors.New("usage: north-star import <file.json>")
+		}
+		if err := st.ImportFromFile(ctx, fs.Arg(0)); err != nil {
+			return err
+		}
+		fmt.Println("imported", fs.Arg(0))
 		return nil
 	case "config":
 		switch fs.NArg() {
@@ -111,6 +122,9 @@ func serve(st *store.Store, log *slog.Logger, dataDir, dbPath, addr string) erro
 	if err := importContext(ctx, st, dataDir, log); err != nil {
 		return err
 	}
+	if err := st.FailInterrupted(ctx); err != nil {
+		return err
+	}
 	self, err := os.Executable()
 	if err != nil {
 		return err
@@ -120,7 +134,7 @@ func serve(st *store.Store, log *slog.Logger, dataDir, dbPath, addr string) erro
 	chatDir, _ := st.Setting(ctx, "claude_cwd", home)
 	runner := &claude.Runner{
 		Store: st, ClaudeBin: "claude", SelfBin: self, DBPath: dbPath, DataDir: dataDir,
-		Cwd: chatDir, Timeout: 4 * time.Minute, Log: log,
+		Cwd: chatDir, Timeout: 2 * time.Minute, Log: log,
 	}
 	if _, err := runner.MCPConfigPath(); err != nil {
 		return err
@@ -130,7 +144,11 @@ func serve(st *store.Store, log *slog.Logger, dataDir, dbPath, addr string) erro
 		Usage:      usage.NewScanner(filepath.Join(home, ".claude", "projects")),
 		LimitsPath: filepath.Join(dataDir, "limits.json"),
 		ChatDir:    chatDir,
+		Prep:       &app.PrepFiles{},
 	}
+	queueCtx, stopQueue := context.WithCancel(ctx)
+	defer stopQueue()
+	go srv.RunQueued(queueCtx)
 	hs := &http.Server{Addr: addr, Handler: srv.Routes(), ReadHeaderTimeout: 10 * time.Second}
 	errc := make(chan error, 1)
 	go func() { errc <- hs.ListenAndServe() }()

@@ -6,9 +6,11 @@
 package claude
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"os"
@@ -16,6 +18,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/kaitou-1412/north-star/internal/store"
@@ -31,6 +34,9 @@ type Runner struct {
 	Cwd       string        // working directory for Claude (loads memory for that folder)
 	Timeout   time.Duration // per run
 	Log       *slog.Logger
+
+	mu      sync.Mutex
+	running map[int64]context.CancelFunc
 }
 
 var tools = []string{
@@ -66,51 +72,130 @@ func (r *Runner) MCPConfigPath() (string, error) {
 func (r *Runner) Run(inboxID int64, note string) {
 	ctx, cancel := context.WithTimeout(context.Background(), r.Timeout)
 	defer cancel()
-	sessionID, errMsg := r.run(ctx, inboxID, note)
-	if err := r.Store.FinishInbox(context.Background(), inboxID, sessionID, errMsg); err != nil {
+	r.mu.Lock()
+	if r.running == nil {
+		r.running = map[int64]context.CancelFunc{}
+	}
+	r.running[inboxID] = cancel
+	r.mu.Unlock()
+	defer func() {
+		r.mu.Lock()
+		delete(r.running, inboxID)
+		r.mu.Unlock()
+	}()
+	sessionID, errMsg, kind := r.run(ctx, inboxID, note)
+	if err := r.Store.FinishInbox(context.Background(), inboxID, sessionID, errMsg, kind); err != nil {
 		r.Log.Error("finish inbox", "id", inboxID, "err", err)
 	}
 }
 
-func (r *Runner) run(ctx context.Context, inboxID int64, note string) (string, string) {
+// Cancel stops a running item's Claude process. The caller marks it cancelled first.
+func (r *Runner) Cancel(inboxID int64) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if c := r.running[inboxID]; c != nil {
+		c()
+	}
+}
+
+// Error kinds the Home page explains with their own message and next step.
+const (
+	ErrNotInstalled = "not_installed"
+	ErrLoggedOut    = "logged_out"
+	ErrLimit        = "limit"
+	ErrTimeout      = "timeout"
+	ErrOther        = "other"
+)
+
+// Classify names the kind of failure from what Claude Code printed.
+func Classify(err error, text string) string {
+	if errors.Is(err, exec.ErrNotFound) {
+		return ErrNotInstalled
+	}
+	t := strings.ToLower(text)
+	switch {
+	case strings.Contains(t, "usage limit") || strings.Contains(t, "rate limit") || strings.Contains(t, "limit reached") ||
+		strings.Contains(t, "limit will reset") || strings.Contains(t, "out of extra usage"):
+		return ErrLimit
+	case strings.Contains(t, "not logged in") || strings.Contains(t, "please run /login") || strings.Contains(t, "log in") ||
+		strings.Contains(t, "invalid api key") || strings.Contains(t, "oauth token") || strings.Contains(t, "authentication"):
+		return ErrLoggedOut
+	}
+	return ErrOther
+}
+
+func (r *Runner) run(ctx context.Context, inboxID int64, note string) (string, string, string) {
 	body, err := r.Store.Context(ctx)
 	if err != nil {
-		return "", "Couldn't read your context: " + err.Error()
+		return "", "Couldn't read your context: " + err.Error(), ErrOther
 	}
 	mcpPath, err := r.MCPConfigPath()
 	if err != nil {
-		return "", "Couldn't write the MCP config: " + err.Error()
+		return "", "Couldn't write the MCP config: " + err.Error(), ErrOther
 	}
 	resume := r.sessionToResume(ctx)
 	prompt := r.prompt(inboxID, note)
+	onTool := func(name string) {
+		step := 0
+		switch {
+		case strings.HasSuffix(name, "get_today"), strings.HasSuffix(name, "get_goals"):
+			step = 1
+		case strings.HasSuffix(name, "get_pipeline"):
+			step = 2
+		case strings.HasSuffix(name, "propose_changes"):
+			step = 3
+		}
+		if step > 0 {
+			r.Store.SetInboxStep(context.Background(), inboxID, step)
+		}
+	}
 
-	res, stderr, err := r.exec(ctx, prompt, body, mcpPath, resume)
-	if err != nil && resume != "" {
+	res, stderr, err := r.exec(ctx, prompt, body, mcpPath, resume, onTool)
+	if err != nil && resume != "" && ctx.Err() == nil && !errors.Is(err, exec.ErrNotFound) && Classify(err, stderr) == ErrOther {
 		// The saved session may be gone; start a fresh one.
 		r.Log.Warn("resume failed, starting a new session", "session", resume, "err", err, "stderr", stderr)
 		r.Store.SetSetting(context.Background(), "dashboard_session_id", "")
-		res, stderr, err = r.exec(ctx, prompt, body, mcpPath, "")
+		res, stderr, err = r.exec(ctx, prompt, body, mcpPath, "", onTool)
 	}
 	if err != nil {
+		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+			return "", fmt.Sprintf("Claude didn't finish within %d minutes.", int(r.Timeout.Minutes())), ErrTimeout
+		}
 		if ctx.Err() != nil {
-			return "", "Claude took too long and was stopped. Try again with a shorter note."
+			return "", "Cancelled.", ErrOther // the item is already marked cancelled
 		}
 		msg := strings.TrimSpace(stderr)
 		if msg == "" {
 			msg = err.Error()
 		}
-		return "", "Claude Code failed: " + truncate(msg, 300)
+		kind := Classify(err, msg)
+		if kind == ErrNotInstalled {
+			return "", "The claude command wasn't found.", kind
+		}
+		return "", truncate(msg, 300), kind
 	}
 	r.rememberSession(res.SessionID, resume)
 	if res.IsError {
-		return res.SessionID, "Claude Code reported an error: " + truncate(res.Result, 300)
+		return res.SessionID, truncate(res.Result, 300), Classify(nil, res.Result)
 	}
-	return res.SessionID, strings.TrimSpace("Claude replied without proposing changes: " + truncate(res.Result, 300))
+	return res.SessionID, strings.TrimSpace("Claude replied without proposing changes: " + truncate(res.Result, 300)), ErrOther
 }
 
-func (r *Runner) exec(ctx context.Context, prompt, system, mcpPath, resume string) (result, string, error) {
+// streamEvent is the part of a stream-json line the runner reads.
+type streamEvent struct {
+	Type    string `json:"type"`
+	Message struct {
+		Content []struct {
+			Type string `json:"type"`
+			Name string `json:"name"`
+		} `json:"content"`
+	} `json:"message"`
+	result
+}
+
+func (r *Runner) exec(ctx context.Context, prompt, system, mcpPath, resume string, onTool func(string)) (result, string, error) {
 	args := []string{"-p", prompt,
-		"--output-format", "json",
+		"--output-format", "stream-json", "--verbose",
 		"--mcp-config", mcpPath,
 		"--strict-mcp-config",
 		"--allowedTools", strings.Join(tools, ","),
@@ -124,17 +209,50 @@ func (r *Runner) exec(ctx context.Context, prompt, system, mcpPath, resume strin
 	cmd := exec.CommandContext(ctx, r.ClaudeBin, args...)
 	cmd.Dir = r.Cwd
 	cmd.Env = cleanEnv(os.Environ())
-	var out, errb bytes.Buffer
-	cmd.Stdout, cmd.Stderr = &out, &errb
-	start := time.Now()
-	err := cmd.Run()
-	r.Log.Info("claude run", "resume", resume != "", "took", time.Since(start).Round(time.Second), "err", err)
+	var errb bytes.Buffer
+	cmd.Stderr = &errb
+	stdout, err := cmd.StdoutPipe()
 	if err != nil {
-		return result{}, errb.String() + out.String(), err
+		return result{}, "", err
+	}
+	start := time.Now()
+	if err := cmd.Start(); err != nil {
+		return result{}, err.Error(), err
 	}
 	var res result
-	if err := json.Unmarshal(lastJSONLine(out.Bytes()), &res); err != nil {
-		return result{}, out.String(), fmt.Errorf("parse claude output: %w", err)
+	var gotResult bool
+	var tail []string // last non-JSON or result lines, for error messages
+	sc := bufio.NewScanner(stdout)
+	sc.Buffer(make([]byte, 1<<20), 32<<20)
+	for sc.Scan() {
+		line := sc.Bytes()
+		var ev streamEvent
+		if json.Unmarshal(line, &ev) != nil {
+			tail = append(tail, string(line))
+			continue
+		}
+		switch ev.Type {
+		case "assistant":
+			for _, c := range ev.Message.Content {
+				if c.Type == "tool_use" && onTool != nil {
+					onTool(c.Name)
+				}
+			}
+		case "result":
+			res, gotResult = ev.result, true
+		}
+	}
+	err = cmd.Wait()
+	r.Log.Info("claude run", "resume", resume != "", "took", time.Since(start).Round(time.Second), "err", err)
+	if err != nil {
+		text := errb.String()
+		if gotResult && res.Result != "" {
+			text += "\n" + res.Result
+		}
+		return result{}, text + strings.Join(tail, "\n"), err
+	}
+	if !gotResult {
+		return result{}, errb.String(), fmt.Errorf("claude ended without a result")
 	}
 	return res, errb.String(), nil
 }
@@ -151,16 +269,6 @@ func cleanEnv(env []string) []string {
 		out = append(out, kv)
 	}
 	return out
-}
-
-func lastJSONLine(b []byte) []byte {
-	lines := bytes.Split(bytes.TrimSpace(b), []byte("\n"))
-	for i := len(lines) - 1; i >= 0; i-- {
-		if l := bytes.TrimSpace(lines[i]); len(l) > 0 && l[0] == '{' {
-			return l
-		}
-	}
-	return bytes.TrimSpace(b)
 }
 
 func (r *Runner) sessionToResume(ctx context.Context) string {

@@ -206,7 +206,12 @@ type InboxItem struct {
 	Proposals []Action `json:"proposals"`
 	Applied   []int    `json:"applied"`
 	Error     string   `json:"error"`
+	ErrorKind string   `json:"error_kind"` // not_installed | logged_out | limit | timeout | other
+	Step      int      `json:"step"`       // 0 reading plan, 1 reading pipeline, 2 writing suggestions
+	SendAt    string   `json:"send_at"`    // queued: when it will be sent (RFC 3339)
 	SessionID string   `json:"session_id"`
+	CanUndo   bool     `json:"can_undo"`
+	Changed   int      `json:"changed"` // how many changes were applied
 }
 
 // CreateInbox stores a new note in the "thinking" state.
@@ -223,23 +228,164 @@ func (s *Store) Inbox(ctx context.Context, id int64) (InboxItem, error) {
 	var it InboxItem
 	var props, applied string
 	err := s.DB.QueryRowContext(ctx,
-		`SELECT id, created_at, note, status, rationale, proposals_json, applied_json, error, session_id FROM inbox WHERE id = ?`, id).
-		Scan(&it.ID, &it.CreatedAt, &it.Note, &it.Status, &it.Rationale, &props, &applied, &it.Error, &it.SessionID)
+		`SELECT `+inboxCols+` FROM inbox WHERE id = ?`, id).
+		Scan(&it.ID, &it.CreatedAt, &it.Note, &it.Status, &it.Rationale, &props, &applied, &it.Error, &it.ErrorKind, &it.Step, &it.SendAt, &it.SessionID)
 	if err != nil {
 		return it, err
 	}
+	return it, decodeInbox(&it, props, applied)
+}
+
+const inboxCols = `id, created_at, note, status, rationale, proposals_json, applied_json, error, error_kind, step, COALESCE(send_at, ''), session_id`
+
+func decodeInbox(it *InboxItem, props, applied string) error {
 	if err := json.Unmarshal([]byte(props), &it.Proposals); err != nil {
-		return it, err
+		return err
 	}
-	err = json.Unmarshal([]byte(applied), &it.Applied)
-	return it, err
+	if err := json.Unmarshal([]byte(applied), &it.Applied); err != nil {
+		return err
+	}
+	it.Changed = len(it.Applied)
+	return nil
+}
+
+// RecentInbox returns the newest notes, with CanUndo set where Undo is still
+// safe: the item is applied and no newer applied item touched the same rows.
+func (s *Store) RecentInbox(ctx context.Context, limit int) ([]InboxItem, error) {
+	rows, err := s.DB.QueryContext(ctx, `SELECT `+inboxCols+`, undo_json FROM inbox ORDER BY id DESC LIMIT 50`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []InboxItem{}
+	touchedLater := map[string]bool{}
+	for rows.Next() {
+		var it InboxItem
+		var props, applied, undo string
+		if err := rows.Scan(&it.ID, &it.CreatedAt, &it.Note, &it.Status, &it.Rationale, &props, &applied, &it.Error, &it.ErrorKind, &it.Step, &it.SendAt, &it.SessionID, &undo); err != nil {
+			return nil, err
+		}
+		if err := decodeInbox(&it, props, applied); err != nil {
+			return nil, err
+		}
+		keys := touched(undo)
+		if it.Status == "applied" {
+			it.CanUndo = true
+			for _, k := range keys {
+				if touchedLater[k] {
+					it.CanUndo = false
+				}
+			}
+			for _, k := range keys {
+				touchedLater[k] = true
+			}
+		}
+		if len(out) < limit {
+			out = append(out, it)
+		}
+	}
+	return out, rows.Err()
+}
+
+// touched lists the rows an applied item changed, as "task:3", "app:5", "metric:9".
+func touched(undoJSON string) []string {
+	var ops []undoOp
+	if json.Unmarshal([]byte(undoJSON), &ops) != nil {
+		return nil
+	}
+	var out []string
+	for _, o := range ops {
+		switch o.Kind {
+		case "delete_task", "restore_task", "undone_task":
+			out = append(out, fmt.Sprintf("task:%d", o.ID))
+		case "delete_app", "restore_app":
+			out = append(out, fmt.Sprintf("app:%d", o.ID))
+		case "delete_metric":
+			out = append(out, fmt.Sprintf("metric:%d", o.ID))
+		}
+	}
+	return out
+}
+
+// FailInterrupted marks notes left "thinking" by a stopped server as failed.
+func (s *Store) FailInterrupted(ctx context.Context) error {
+	_, err := s.DB.ExecContext(ctx, `UPDATE inbox SET status = 'failed', error_kind = 'other',
+		error = 'North Star stopped while Claude was working, so nothing was changed.', finished_at = ? WHERE status = 'thinking'`, s.stamp())
+	return err
+}
+
+// SetInboxStep records progress while Claude works (only while thinking).
+func (s *Store) SetInboxStep(ctx context.Context, id int64, step int) error {
+	_, err := s.DB.ExecContext(ctx, `UPDATE inbox SET step = MAX(step, ?) WHERE id = ? AND status = 'thinking'`, step, id)
+	return err
+}
+
+// CancelInbox marks a running item cancelled. It reports whether it was still running.
+func (s *Store) CancelInbox(ctx context.Context, id int64) (bool, error) {
+	res, err := s.DB.ExecContext(ctx, `UPDATE inbox SET status = 'cancelled', finished_at = ? WHERE id = ? AND status = 'thinking'`, s.stamp(), id)
+	if err != nil {
+		return false, err
+	}
+	n, _ := res.RowsAffected()
+	return n > 0, nil
+}
+
+// QueueInbox schedules a failed item to be sent again at sendAt (after a usage limit resets).
+func (s *Store) QueueInbox(ctx context.Context, id int64, sendAt time.Time) error {
+	res, err := s.DB.ExecContext(ctx, `UPDATE inbox SET status = 'queued', send_at = ? WHERE id = ? AND status = 'failed'`, sendAt.Format(time.RFC3339), id)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return fmt.Errorf("item %d can't be queued", id)
+	}
+	return nil
+}
+
+// UnqueueInbox undoes QueueInbox: the item goes back to failed.
+func (s *Store) UnqueueInbox(ctx context.Context, id int64) error {
+	_, err := s.DB.ExecContext(ctx, `UPDATE inbox SET status = 'failed', send_at = NULL WHERE id = ? AND status = 'queued'`, id)
+	return err
+}
+
+// ClaimDueQueued moves queued items whose time has come back to thinking and returns them.
+func (s *Store) ClaimDueQueued(ctx context.Context) ([]InboxItem, error) {
+	rows, err := s.DB.QueryContext(ctx, `SELECT id FROM inbox WHERE status = 'queued' AND send_at <= ?`, s.stamp())
+	if err != nil {
+		return nil, err
+	}
+	var ids []int64
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		ids = append(ids, id)
+	}
+	rows.Close()
+	var out []InboxItem
+	for _, id := range ids {
+		res, err := s.DB.ExecContext(ctx, `UPDATE inbox SET status = 'thinking', step = 0, error = '', error_kind = '', send_at = NULL WHERE id = ? AND status = 'queued'`, id)
+		if err != nil {
+			return out, err
+		}
+		if n, _ := res.RowsAffected(); n == 1 {
+			it, err := s.Inbox(ctx, id)
+			if err != nil {
+				return out, err
+			}
+			out = append(out, it)
+		}
+	}
+	return out, nil
 }
 
 // LatestOpenInbox returns the newest item still thinking or ready, if any.
 func (s *Store) LatestOpenInbox(ctx context.Context) (*InboxItem, error) {
 	var id int64
 	err := s.DB.QueryRowContext(ctx,
-		`SELECT id FROM inbox WHERE status IN ('thinking','ready','failed') AND created_at >= ? ORDER BY id DESC LIMIT 1`,
+		`SELECT id FROM inbox WHERE status IN ('thinking','ready','failed','queued') AND created_at >= ? ORDER BY id DESC LIMIT 1`,
 		s.Now().Add(-12*time.Hour).Format(time.RFC3339)).Scan(&id)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
@@ -278,7 +424,7 @@ func (s *Store) Propose(ctx context.Context, id int64, rationale string, actions
 }
 
 // FinishInbox records the Claude session and, if nothing was proposed, the failure.
-func (s *Store) FinishInbox(ctx context.Context, id int64, sessionID, errMsg string) error {
+func (s *Store) FinishInbox(ctx context.Context, id int64, sessionID, errMsg, errKind string) error {
 	_, err := s.DB.ExecContext(ctx, `UPDATE inbox SET session_id = ? WHERE id = ?`, sessionID, id)
 	if err != nil {
 		return err
@@ -287,7 +433,7 @@ func (s *Store) FinishInbox(ctx context.Context, id int64, sessionID, errMsg str
 		errMsg = "Claude finished without proposing changes."
 	}
 	_, err = s.DB.ExecContext(ctx,
-		`UPDATE inbox SET status = 'failed', error = ?, finished_at = ? WHERE id = ? AND status = 'thinking'`, errMsg, s.stamp(), id)
+		`UPDATE inbox SET status = 'failed', error = ?, error_kind = ?, finished_at = ? WHERE id = ? AND status = 'thinking'`, errMsg, errKind, s.stamp(), id)
 	return err
 }
 

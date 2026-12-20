@@ -159,7 +159,7 @@ func TestFinishInboxMarksFailureOnlyWhileThinking(t *testing.T) {
 	ctx := context.Background()
 	s := newTestStore(t)
 	id, _ := s.CreateInbox(ctx, "hi")
-	if err := s.FinishInbox(ctx, id, "sess-1", ""); err != nil {
+	if err := s.FinishInbox(ctx, id, "sess-1", "", ""); err != nil {
 		t.Fatal(err)
 	}
 	it, _ := s.Inbox(ctx, id)
@@ -171,7 +171,7 @@ func TestFinishInboxMarksFailureOnlyWhileThinking(t *testing.T) {
 	if err := s.Propose(ctx, id2, "Nothing to change.", nil); err != nil {
 		t.Fatal(err)
 	}
-	s.FinishInbox(ctx, id2, "sess-1", "should be ignored")
+	s.FinishInbox(ctx, id2, "sess-1", "should be ignored", "other")
 	it2, _ := s.Inbox(ctx, id2)
 	if it2.Status != "ready" {
 		t.Fatalf("ready item was overwritten: %+v", it2)

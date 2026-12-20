@@ -72,7 +72,7 @@ func TestBuildHomeAndCareer(t *testing.T) {
 		t.Errorf("summary %q", h.Summary)
 	}
 
-	c, err := BuildCareer(ctx, s)
+	c, err := BuildCareer(ctx, s, &PrepFiles{})
 	if err != nil {
 		t.Fatal(err)
 	}

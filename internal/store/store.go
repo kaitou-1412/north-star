@@ -40,6 +40,10 @@ func Open(path string) (*Store, error) {
 		db.Close()
 		return nil, fmt.Errorf("apply schema: %w", err)
 	}
+	if err := migrate(context.Background(), db); err != nil {
+		db.Close()
+		return nil, err
+	}
 	return &Store{DB: db, Now: time.Now}, nil
 }
 
@@ -103,7 +107,7 @@ type Task struct {
 	MetricAmount float64 `json:"metric_amount,omitempty"`
 	Done         bool    `json:"done"`
 	Skipped      bool    `json:"skipped"`
-	SkippedAt    string  `json:"-"`
+	SkippedAt    string  `json:"skipped_at,omitempty"`
 }
 
 const taskCols = `id, plan_date, position, title, area, why, est_min, metric_key, metric_amount, done_at IS NOT NULL, COALESCE(skipped_at, '')`
@@ -220,6 +224,12 @@ func (s *Store) setTaskDone(ctx context.Context, q querier, id int64, done bool)
 // SkipTask pushes a task to the end of today's queue ("Not now").
 func (s *Store) SkipTask(ctx context.Context, id int64) error {
 	_, err := s.DB.ExecContext(ctx, `UPDATE tasks SET skipped_at = ? WHERE id = ?`, s.Now().Format(time.RFC3339Nano), id)
+	return err
+}
+
+// SetSkipped restores a task's "Not now" time (Undo); "" clears it.
+func (s *Store) SetSkipped(ctx context.Context, id int64, skippedAt string) error {
+	_, err := s.DB.ExecContext(ctx, `UPDATE tasks SET skipped_at = ? WHERE id = ?`, nullable(skippedAt), id)
 	return err
 }
 

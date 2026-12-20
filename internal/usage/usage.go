@@ -235,6 +235,8 @@ type Report struct {
 	Sources    []SourceRow `json:"sources"`
 	SendAvg    string      `json:"send_avg"`
 	SessionPct *int        `json:"session_pct"` // for the top-right pill
+	Pill       PillInfo    `json:"pill"`
+	LeftLabel  string      `json:"left_label"` // "Left in this session, roughly"
 }
 
 // Inputs are what Build needs besides the logs.
@@ -418,17 +420,32 @@ func Build(es []entry, in Inputs) Report {
 		perPrompt = float64(chat30) / float64(chatPrompts)
 	}
 
-	// Capacity left this session: remaining % converted with this window's tokens-per-%.
+	// Capacity left: each limit's remaining % converted with that window's
+	// tokens-per-%, and the estimate is whichever limit runs out first.
+	r.Pill = Pill(in.Limits, now)
 	left := 100 - sessPct
 	tokensPerPct := 0.0
 	if sessPct >= 1 && st-sc > 0 {
 		tokensPerPct = float64(st-sc) / sessPct
 	}
+	weekLeft := 100 - weekPct
+	weekPerPct := 0.0
+	if weekPct >= 1 && wt-wc > 0 {
+		weekPerPct = float64(wt-wc) / weekPct
+	}
+	r.LeftLabel = "Left in this session, roughly"
+	if r.Pill.Week {
+		r.LeftLabel = "Left before the weekly reset, roughly"
+	}
 	estimate := func(per float64, unitFmt string) string {
 		if per <= 0 || tokensPerPct <= 0 {
 			return ""
 		}
-		return fmt.Sprintf(unitFmt, left*tokensPerPct/per)
+		n := left * tokensPerPct / per
+		if weekPerPct > 0 {
+			n = math.Min(n, weekLeft*weekPerPct/per)
+		}
+		return fmt.Sprintf(unitFmt, math.Max(0, n))
 	}
 	sendsLeft := estimate(perSend, "~%.0f")
 	hoursLeft := estimate(perHour, "~%.1f")
@@ -445,7 +462,54 @@ func Build(es []entry, in Inputs) Report {
 	}
 
 	r.Headline, r.Detail = analysis(now, in.Limits, sessPct, weekPct, weekReset, sessReset, sendsLeft, hoursLeft)
+	if r.Pill.HasData {
+		r.Headline = headline(r.Pill, sendsLeft, hoursLeft)
+	}
 	return r
+}
+
+// headline states where you stand in the same tones as the Claude button.
+func headline(p PillInfo, sends, hours string) string {
+	reset := "this session resets at " + p.SessionReset
+	if p.Week {
+		reset = "the weekly limit resets on " + p.WeekReset
+	}
+	if (p.Week && p.WeekReset == "") || (!p.Week && p.SessionReset == "") {
+		reset = "the limit resets"
+	}
+	n := strings.TrimPrefix(sends, "~")
+	h := strings.TrimPrefix(hours, "~")
+	hoursText := h + " hours"
+	switch h {
+	case "0.0", "0.1", "0.2", "0.3", "0.4":
+		hoursText = "under half an hour"
+	case "1.0":
+		hoursText = "1 hour"
+	}
+	sendWord := "sends"
+	if n == "1" {
+		sendWord = "send"
+	}
+	switch {
+	case p.Pct >= 100:
+		return "Limit reached. It lifts when " + reset + ". Notes you send from Home wait and go out then."
+	case p.Tone == "out":
+		if n != "" {
+			return fmt.Sprintf("Nearly out. About %s %s left before %s. Keep it for what can't wait.", n, sendWord, reset)
+		}
+		return "Nearly out before " + reset + ". Keep it for what can't wait."
+	}
+	mood := "Comfortable."
+	if p.Tone == "low" {
+		mood = "Running low."
+	}
+	switch {
+	case n != "" && h != "":
+		return fmt.Sprintf("%s About %s North Star %s, or %s of coding, before %s.", mood, n, sendWord, hoursText, reset)
+	case n != "":
+		return fmt.Sprintf("%s About %s North Star %s before %s.", mood, n, sendWord, reset)
+	}
+	return fmt.Sprintf("%s %d%% used; %s.", mood, p.Pct, reset)
 }
 
 func ago(d time.Duration) string {

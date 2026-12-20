@@ -38,6 +38,7 @@ type response struct {
 // Server serves the north-star tools.
 type Server struct {
 	Store   *store.Store
+	Prep    *app.PrepFiles
 	Version string
 	mu      sync.Mutex
 }
@@ -87,7 +88,7 @@ var actionSchema = map[string]any{
 var tools = []tool{
 	{"get_today", "Today's date, the ordered task list (with ids, done state and estimates), the Next up task and the briefing.", obj(map[string]any{})},
 	{"get_pipeline", "Open job applications (ids, stage, last touch, next action and date) and which ones need action now.", obj(map[string]any{})},
-	{"get_goals", "Weekly targets with this week's progress, prep milestones, the weekly routine and the career goal.", obj(map[string]any{})},
+	{"get_goals", "Career goals with their measures and next actions, weekly targets with this week's progress, prep milestones, the weekly routine with the time for tasks on each day, and the AI learning path (an item is done only with public proof).", obj(map[string]any{})},
 	{"propose_changes", "Store proposed changes for the user to review in the dashboard. Nothing is applied until the user approves. Call exactly once per inbox item.",
 		obj(map[string]any{
 			"inbox_id":  map[string]any{"type": "integer", "description": "The inbox item id from the dashboard's prompt. Omit it in a normal chat: a new item is created and shows on the dashboard's Home page."},
@@ -95,6 +96,13 @@ var tools = []tool{
 			"rationale": str("One or two sentences naming the trade-off."),
 			"actions":   map[string]any{"type": "array", "items": actionSchema},
 		}, "rationale", "actions")},
+}
+
+func (s *Server) prepFiles() *app.PrepFiles {
+	if s.Prep == nil {
+		s.Prep = &app.PrepFiles{}
+	}
+	return s.Prep
 }
 
 // Serve reads requests from in and writes responses to out until in closes.
@@ -175,7 +183,7 @@ func (s *Server) call(ctx context.Context, name string, args json.RawMessage) (a
 		return map[string]any{"date": s.Store.Today(), "weekday": s.Store.Now().Weekday().String(), "briefing": h.Summary,
 			"next_up": h.Next, "tasks": h.Tasks, "done": h.DoneCount, "total": h.Total}, nil
 	case "get_pipeline":
-		c, err := app.BuildCareer(ctx, s.Store)
+		c, err := app.BuildCareer(ctx, s.Store, s.prepFiles())
 		if err != nil {
 			return nil, err
 		}
@@ -185,12 +193,22 @@ func (s *Server) call(ctx context.Context, name string, args json.RawMessage) (a
 		}
 		return map[string]any{"applications": apps, "needs_action_now": c.Needs, "stages": store.Stages}, nil
 	case "get_goals":
-		c, err := app.BuildCareer(ctx, s.Store)
+		c, err := app.BuildCareer(ctx, s.Store, s.prepFiles())
 		if err != nil {
 			return nil, err
 		}
-		return map[string]any{"career_goal": c.Goal, "weekly_targets": c.Targets, "milestones": c.Milestones, "routine": c.Routine,
-			"week_starts": store.WeekStart(s.Store.Now())}, nil
+		out := map[string]any{"career_goal": c.Goal, "goals": c.Goals, "weekly_targets": c.Targets, "milestones": c.Milestones,
+			"routine": c.Routine, "time_for_tasks_minutes": c.Budget, "week_starts": store.WeekStart(s.Store.Now())}
+		for _, g := range c.Goals {
+			if g.Measure == "proof" {
+				items, err := s.Store.Learning(ctx, g.Key)
+				if err != nil {
+					return nil, err
+				}
+				out["learning_path"] = items
+			}
+		}
+		return out, nil
 	case "propose_changes":
 		var p struct {
 			InboxID   int64          `json:"inbox_id"`
