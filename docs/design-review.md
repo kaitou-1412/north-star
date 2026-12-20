@@ -40,6 +40,25 @@ Status: all findings fixed in design (2026-12-20). Fixed items are marked "[Fixe
    below 1100 px, its button only ever overlaps the empty left end of the toolbar, a pinned
    sidebar stacks above the page, and below 700 px margins drop to 20 px and titles to 32 px.
    Goal cards no longer overflow under 340 px. Listed on the States sheet.
+   *Rendered in the built app (2026-12-21):* every page at 1100, 900, 700 and 390 px, light
+   and dark, with an automated check (no sideways scroll, nothing past the edge, no
+   overlapping or clipped text, toolbar at the top) plus screenshots. The layout rules had
+   missed ten things, all fixed: the sidebar button covered content at 700 px and below
+   (now a sticky toolbar bar on the same line); the stacked sidebar stayed open after
+   choosing a page, and closing it in a narrow window also hid it on wide ones; short
+   pages were pushed down under 574 px (wrapped flex lines shared the spare height);
+   Career's pipeline scrolled sideways with Next and the chevron out of view (rows now
+   stack); the funnel wrapped with arrows pointing at nothing (now a list); "Interviewing"
+   ran into "Offer" on the goal card; Prep opened on the index with the question 1,200 px
+   down (Contents is now a menu there); Home's This week column was ~285 px wide at 1100;
+   the Appearance menu opened off the left edge at 390; Usage's table scrolled sideways.
+   Also: the Tell Claude placeholder was cut in half at 390, the Next up ring took its own
+   row, AI rows dropped the text under its number, and the Health and Finances tiles used
+   light colours in dark mode.
+   Found by Ruban after that: the pinned sidebar scrolled away with the page and Weekly
+   review sat at the bottom of the whole page. Beside the page (816 px and up) the sidebar
+   is now sticky and window height, with its own scroll and Weekly review on the window's
+   bottom edge, like a macOS sidebar; stacked above the page it still scrolls with it.
 
 ## Home: "what do I do now?"
 

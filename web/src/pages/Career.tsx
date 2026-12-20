@@ -71,7 +71,7 @@ export default function Career() {
         </section>
       )}
 
-      <div className="stack" style={{ gap: 10 }}>
+      <div className="stack funnel-wrap" style={{ gap: 10 }}>
         <section aria-label="Pipeline at a glance" className="card funnel">
           {STAGES.map((k, i) => (
             <div key={k} style={{ display: 'contents' }}>
@@ -235,8 +235,8 @@ function Group({ title, rows, lastCol, onOpen, muted, collapsible, open = true, 
                 <button key={a.id} type="button" className="row-grid prow" onClick={() => onOpen(a)} aria-label={`Edit ${a.company}: ${a.role || 'no role'}, ${next}`}>
                   <span className="company" style={{ color: muted ? 'var(--muted)' : undefined }}>{a.company}</span>
                   <span className="ink2">{a.role || <span className="muted">No role yet</span>}</span>
-                  <span className="muted">{a.last_touch ? shortDate(a.last_touch) : 'Unknown'}</span>
-                  <span className={a.next_action || a.closed_at ? 'ink2' : 'muted'}>{next}</span>
+                  <span className="muted" data-label="Last touch">{a.last_touch ? shortDate(a.last_touch) : 'Unknown'}</span>
+                  <span className={a.next_action || a.closed_at ? 'ink2' : 'muted'} data-label={lastCol}>{next}</span>
                   <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="var(--unchecked)" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6" /></svg>
                 </button>
               )

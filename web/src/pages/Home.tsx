@@ -82,7 +82,7 @@ export default function Home() {
           </div>
         </section>
 
-        <section aria-labelledby="week-h" className="stack" style={{ flex: '2 1 280px' }}>
+        <section aria-labelledby="week-h" className="stack" style={{ flex: '2 1 340px' }}>
           <div className="section-head">
             <h2 id="week-h" className="section">This week</h2>
             <span className="meta">Tick: where today’s plan puts you</span>

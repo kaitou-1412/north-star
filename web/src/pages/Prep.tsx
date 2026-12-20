@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { api, type Block, type Content, type Entry, type Prep as PrepData, type Seg } from '../api'
-import { Chevron, SectionError, Skeleton, Toast, useData, useOnline, useToast } from '../ui'
+import { Chevron, SectionError, Skeleton, Toast, useData, useMediaQuery, useOnline, useToast } from '../ui'
 
 type Unit = {
   id: string
@@ -79,7 +79,18 @@ function PrepPage({ p, refresh }: { p: PrepData; refresh: () => Promise<void> })
   const [openSec, setOpenSec] = useState(cur?.secId ?? '')
   const [query, setQuery] = useState('')
   const [filter, setFilter] = useState<'all' | 'due'>('all')
-  const [indexOpen, setIndexOpen] = useState(() => pref.get('contents', true))
+  const [indexPref, setIndexPref] = useState(() => pref.get('contents', true))
+  // The index stacks above the reader when the content is under 804 px
+  // (index 300 + gap 24 + reader 480), i.e. a window under 932 px with the
+  // 64 px margins. There it works like a menu: closed by default so the
+  // question comes first, closed again after picking one, and not remembered.
+  const stacked = useMediaQuery('(max-width: 931px)')
+  const [stackedOpen, setStackedOpen] = useState(false)
+  const indexOpen = stacked ? stackedOpen : indexPref
+  const toggleIndex = () => {
+    if (stacked) setStackedOpen(!stackedOpen)
+    else { setIndexPref(!indexPref); pref.set('contents', !indexPref) }
+  }
   const [recall, setRecall] = useState(() => pref.get('recall', true))
   const [autoNext, setAutoNext] = useState(() => pref.get('autonext', true))
   const [revealed, setRevealed] = useState<Record<string, boolean>>({})
@@ -104,6 +115,7 @@ function PrepPage({ p, refresh }: { p: PrepData; refresh: () => Promise<void> })
     setActive(id)
     setOpenSec(u.secId)
     setPalette(false)
+    setStackedOpen(false)
     // Start the next question at its top, not wherever the last one was scrolled to.
     const reader = document.querySelector('.reader')
     if (reader && reader.getBoundingClientRect().top < 0) window.scrollTo({ top: window.scrollY + reader.getBoundingClientRect().top - 16 })
@@ -158,7 +170,7 @@ function PrepPage({ p, refresh }: { p: PrepData; refresh: () => Promise<void> })
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7" /><path d="M20 20l-3.5-3.5" /></svg>
             <span style={{ flex: 1, textAlign: 'left' }}>Jump to a question</span><span className="kbd">⌘K</span>
           </button>
-          <button type="button" className="tool-btn" aria-pressed={indexOpen} onClick={() => { setIndexOpen(!indexOpen); pref.set('contents', !indexOpen) }}>
+          <button type="button" className="tool-btn" aria-pressed={stacked ? undefined : indexOpen} aria-expanded={stacked ? indexOpen : undefined} onClick={toggleIndex}>
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01" /></svg>
             Contents
           </button>

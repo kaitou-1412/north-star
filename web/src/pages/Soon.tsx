@@ -2,12 +2,12 @@ import { icons } from '../ui'
 
 const content = {
   health: {
-    title: 'Health', tint: '#FDE8EC', color: '#C2185B',
+    title: 'Health', tint: 'var(--health-tint)', color: 'var(--health)',
     body: 'Once the career habit sticks, sleep, movement and energy get tracked here, with one health action in Next up each day.',
     rows: ['Sleep hours and bedtime', 'Workouts and daily steps', 'Weight, weekly', 'Morning energy check-in, 1 to 5'],
   },
   finances: {
-    title: 'Finances', tint: '#E2F2E6', color: '#1D7A36',
+    title: 'Finances', tint: 'var(--good-tint)', color: 'var(--good)',
     body: 'The next offer changes the numbers anyway. After that, savings, investments and money goals get a calm monthly check-in here.',
     rows: ['Net worth, monthly snapshot', 'Savings rate and monthly spend', 'SIPs and investments', 'Goals: emergency fund and CTC target'],
   },

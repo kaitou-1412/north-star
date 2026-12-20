@@ -140,10 +140,21 @@ input:focus-visible, textarea:focus-visible, select:focus-visible { outline-offs
 
 /* ---------- shell ---------- */
 .shell { position: relative; min-height: 100vh; display: flex; flex-wrap: wrap; align-items: stretch; }
+/* Under 816 px (sidebar 256 + page 560) the shell can wrap: the stacked sidebar,
+   or the 14 px hover strip, on a line above the page. Stretched lines then split
+   a short page's spare height and pushed the page and its toolbar down. Pack the
+   lines at the top instead. Wider, it stays one full-height line. */
+@media (max-width: 815px) { .shell { align-content: flex-start; } }
 .nav-toggle { position: fixed; top: 22px; left: 14px; z-index: 40; width: 36px; height: 36px; border: 0; border-radius: 8px; background: transparent; color: var(--muted); display: flex; align-items: center; justify-content: center; cursor: pointer; }
 .nav-toggle:hover { background: var(--nav-hover); }
 .nav { flex: 1 1 256px; max-width: 100%; display: flex; flex-direction: column; gap: 28px; padding: 20px 14px 24px; background: var(--sidebar); border-right: 1px solid var(--nav-edge); }
 .nav.peek { position: fixed; left: 0; top: 0; bottom: 0; width: 256px; z-index: 30; box-shadow: 0 10px 40px rgba(0, 0, 0, 0.18); overflow-y: auto; }
+/* Beside the page (816 px and up), the pinned sidebar stays put while the page
+   scrolls: window height, its own scroll, Weekly review on the window's bottom
+   edge. Stacked above the page on narrower windows, it scrolls with the page. */
+@media (min-width: 816px) {
+  .nav:not(.peek) { position: sticky; top: 0; height: 100vh; align-self: flex-start; overflow-y: auto; }
+}
 .peek-edge { flex: none; width: 14px; }
 .brand-row { display: flex; align-items: center; padding-left: 40px; }
 .brand { display: flex; align-items: center; gap: 8px; min-height: 40px; padding: 0 6px; color: var(--ink); text-decoration: none; }
@@ -172,6 +183,12 @@ input:focus-visible, textarea:focus-visible, select:focus-visible { outline-offs
 @media (max-width: 700px) {
   .main { padding: 16px 20px 48px; }
   h1.title { font-size: 32px !important; }
+  /* The sidebar button is fixed at top 22 / left 14 (x 14 to 50) in every state.
+     Here the page margin is only 20 px, so content scrolls under a toolbar bar
+     instead of under the button. The bar's buttons are centred on y 40, the
+     same line as the sidebar button and the app name. */
+  .topbar { position: sticky; top: 0; z-index: 35; width: auto; height: auto; margin: -16px -20px 12px; padding: 20px 20px 8px;
+    background: color-mix(in srgb, var(--page) 84%, transparent); -webkit-backdrop-filter: saturate(180%) blur(20px); backdrop-filter: saturate(180%) blur(20px); }
 }
 
 /* ---------- toolbar buttons ---------- */
@@ -184,7 +201,15 @@ input:focus-visible, textarea:focus-visible, select:focus-visible { outline-offs
 .claude-pill.out { background: var(--bad-tint); }
 .claude-pill.out .pct { color: var(--bad); font-weight: 600; }
 .claude-pill.stale svg { opacity: 0.4; }
+.menu-anchor { position: relative; display: flex; }
 .menu { position: absolute; top: 48px; right: 0; z-index: 25; width: 300px; padding: 8px; border-radius: 16px; background: var(--card); box-shadow: 0 0 0 1px var(--control-edge), 0 16px 48px rgba(0, 0, 0, 0.16); display: flex; flex-direction: column; }
+/* At 700 px and below the Appearance button sits left of the Claude pill near the
+   middle, so a menu right-aligned to it ran off the left edge. There it aligns to
+   the toolbar's right edge instead. (After the base rules so it wins.) */
+@media (max-width: 700px) {
+  .menu-anchor { position: static; }
+  .menu { top: 68px; right: 20px; width: min(300px, calc(100vw - 40px)); }
+}
 .menu-label { padding: 8px 10px 6px; font-size: 12px; font-weight: 600; letter-spacing: 0.02em; text-transform: uppercase; color: var(--muted); }
 .menu-item { display: flex; align-items: flex-start; gap: 10px; width: 100%; min-height: 44px; padding: 10px; border: 0; border-radius: 10px; background: transparent; text-align: left; cursor: pointer; color: var(--ink); }
 .menu-item:hover, .menu-item[aria-checked='true'] { background: var(--inset); }
@@ -277,10 +302,19 @@ code.cmd { max-width: 100%; padding: 7px 12px; border-radius: 8px; background: v
 .ring-label { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; }
 .ring-label strong { font-size: 24px; font-weight: 600; letter-spacing: -0.02em; }
 .ring-label span { font-size: 12px; color: var(--muted); }
+@media (max-width: 620px) {
+  .next { position: relative; padding: 22px; }
+  .next .ring-wrap { position: absolute; top: 18px; right: 18px; }
+  .next .ring-wrap svg { width: 60px; height: 60px; }
+  .next .ring-label strong { font-size: 16px; }
+  .next .ring-label span { font-size: 10px; }
+  .next-body > :not(.btn-row) { padding-right: 68px; }
+}
 
 .composer { display: flex; align-items: flex-end; gap: 10px; padding: 8px 8px 8px 22px; }
 .composer textarea { flex: 1; min-width: 0; min-height: 44px; max-height: 160px; padding: 11px 0; border: 0; background: transparent; color: var(--ink); font: 400 15px/1.45 var(--font); resize: none; }
 .composer textarea:focus-visible { outline: none !important; }
+@media (max-width: 520px) { .composer textarea:placeholder-shown { min-height: 66px; } }
 .composer:focus-within { box-shadow: 0 0 0 3px var(--accent), var(--shadow); }
 .send { flex: none; width: 44px; height: 44px; border: 0; border-radius: 50%; background: var(--accent-fill); color: #fff; display: flex; align-items: center; justify-content: center; cursor: pointer; }
 .send:disabled { opacity: 0.4; cursor: default; }
@@ -355,7 +389,8 @@ code.cmd { max-width: 100%; padding: 7px 12px; border-radius: 8px; background: v
 .stage-track div { display: flex; flex-direction: column; gap: 6px; }
 .stage-track .bar6 { height: 6px; border-radius: 3px; background: var(--fill); }
 .stage-track .bar6.on { background: var(--accent); }
-.stage-track span:last-child { font-size: 12px; color: var(--muted); }
+.stage-track span:last-child { font-size: 12px; color: var(--muted); white-space: nowrap; }
+.stage-track div:last-child span:last-child { text-align: right; }
 .stage-track .current span:last-child { font-weight: 600; color: var(--ink); }
 .seg-track { display: grid; gap: 3px; }
 .seg-track span { height: 6px; border-radius: 3px; background: var(--fill); }
@@ -383,18 +418,45 @@ code.cmd { max-width: 100%; padding: 7px 12px; border-radius: 8px; background: v
 .funnel-step.closed { flex: 0 1 120px; border-left: 1px solid var(--hairline); }
 .funnel-step.closed strong { color: var(--muted); }
 .funnel-arrow { flex: none; display: flex; align-items: center; color: var(--unchecked); }
+.funnel-wrap { container-type: inline-size; }
+/* Five steps and four arrows need about 664 px. Narrower, wrapping left arrows
+   pointing at nothing, so the funnel becomes a list: stage, then count. */
+@container (max-width: 679px) {
+  .funnel { flex-direction: column; flex-wrap: nowrap; }
+  .funnel-arrow { display: none; }
+  .funnel-step, .funnel-step.closed { flex: none; flex-direction: row; justify-content: space-between; align-items: center; min-height: 52px; padding: 0 20px; border-left: 0; border-top: 1px solid var(--hairline); }
+  .funnel > div:first-child .funnel-step { border-top: 0; }
+  .funnel-step span { font-size: 15px; color: var(--ink); }
+  .funnel-step.closed span { color: var(--muted); }
+  .funnel-step strong { font-size: 22px; }
+}
 .need { display: flex; align-items: center; gap: 16px; min-height: 68px; padding: 0 20px; }
 .need-body { flex: 1; min-width: 0; align-self: stretch; display: flex; align-items: center; gap: 16px; border-bottom: 1px solid var(--hairline); flex-wrap: wrap; }
 .need:last-child .need-body { border-bottom: 0; }
 .need-text { flex: 1 1 240px; min-width: 0; display: flex; flex-direction: column; gap: 2px; padding: 12px 0; }
 .need-text strong { font-size: 15px; }
 .need-text span { font-size: 14px; color: var(--muted); }
+/* Narrow: the chip and Mark done wrap under the text; keep equal space above the divider. */
+@media (max-width: 520px) { .need-body { row-gap: 8px; padding-bottom: 14px; } .need-text { padding-bottom: 0; } }
 .group-head { padding: 8px 12px 8px 20px; min-height: 40px; display: flex; align-items: center; gap: 8px; }
 .group + .group .group-head { border-top: 1px solid var(--hairline); }
 .group-head h3 { margin: 0; font-size: 15px; font-weight: 600; }
 .group-head .flex { flex: 1; }
-.rows { overflow-x: auto; }
+.rows { overflow-x: auto; container-type: inline-size; }
 .rows-inner { min-width: 760px; }
+/* Narrower than the table, sideways scrolling hid Next and the chevron. Each row
+   becomes company, role, next step and last touch, one per line. */
+@container (max-width: 759px) {
+  .rows-inner { min-width: 0; }
+  .rows .row-head { display: none; }
+  .prow.row-grid { grid-template-columns: minmax(0, 1fr) 16px; grid-template-areas: 'c ch' 'r ch' 'n ch' 'l ch'; row-gap: 2px; padding-top: 12px; padding-bottom: 12px; }
+  .prow > :nth-child(1) { grid-area: c; }
+  .prow > :nth-child(2) { grid-area: r; }
+  .prow > :nth-child(3) { grid-area: l; font-size: 13px; }
+  .prow > :nth-child(4) { grid-area: n; }
+  .prow > svg { grid-area: ch; }
+  .prow [data-label]::before { content: attr(data-label) ': '; color: var(--muted); }
+}
 .row-grid { display: grid; grid-template-columns: 24fr 30fr 14fr 28fr 16px; column-gap: 32px; align-items: center; padding: 0 20px; }
 .row-head { height: 36px; background: var(--table-head); border-top: 1px solid var(--hairline); border-bottom: 1px solid var(--hairline); font-size: 12px; font-weight: 500; color: var(--muted); }
 .prow { width: 100%; min-height: 52px; padding-top: 8px; padding-bottom: 8px; border: 0; border-bottom: 1px solid var(--hairline); background: transparent; text-align: left; cursor: pointer; font: 400 14px/1.4 var(--font); color: var(--ink); }
@@ -446,7 +508,7 @@ textarea.field { padding: 10px 12px; line-height: 1.45; resize: vertical; }
 .prep-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-end; gap: 16px; }
 .prep-tools { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .tool-btn { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 16px 0 12px; border: 0; border-radius: 980px; background: var(--card); box-shadow: 0 0 0 1px var(--control-edge); color: var(--ink); font: 500 15px var(--font); cursor: pointer; }
-.tool-btn[aria-pressed='true'] { background: var(--fill); }
+.tool-btn[aria-pressed='true'], .tool-btn[aria-expanded='true'] { background: var(--fill); }
 .tool-btn.search { min-width: 240px; color: var(--muted); font-weight: 400; }
 .kbd { font-size: 12px; font-weight: 500; color: var(--muted); background: var(--inset); padding: 3px 7px; border-radius: 6px; }
 .switch { width: 40px; height: 24px; border-radius: 12px; background: var(--switch-off); display: flex; align-items: center; padding: 2px; }
@@ -555,6 +617,14 @@ textarea.field { padding: 10px 12px; line-height: 1.45; resize: vertical; }
 .ai-text .proof b { color: var(--ink); }
 .ai-text .det { font-size: 13px; line-height: 1.5; color: var(--muted); }
 .ai-side { flex: none; display: flex; flex-direction: column; align-items: flex-end; gap: 8px; min-width: 150px; }
+.ai-row { container-type: inline-size; }
+/* Under 590 px (badge 28 + 16 + text 380 + 16 + side 150) the text stays beside its
+   number and the status and button become one row under the text, aligned with it. */
+@container (max-width: 589px) {
+  .ai-text { flex: 1 1 0; }
+  .ai-side { flex: 0 0 calc(100% - 44px); margin-left: 44px; flex-direction: row; align-items: center; justify-content: space-between; min-width: 0; }
+  .proof-form { margin-left: 0; }
+}
 .proof-form { display: flex; flex-direction: column; gap: 12px; margin: 0 0 18px 44px; padding: 16px; border-radius: 14px; background: var(--page); }
 .legend { display: flex; gap: 16px; flex-wrap: wrap; }
 .legend span { display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--ink-2); }
@@ -588,7 +658,8 @@ textarea.field { padding: 10px 12px; line-height: 1.45; resize: vertical; }
 .limit-tokens { display: flex; flex-direction: column; gap: 2px; padding-top: 14px; border-top: 1px solid var(--hairline); }
 .limit-tokens span { font-size: 13px; color: var(--muted); }
 .limit-tokens strong { font-size: 20px; font-weight: 600; letter-spacing: -0.01em; }
-.t { width: 100%; min-width: 560px; border-collapse: separate; border-spacing: 0; }
+.t { width: 100%; border-collapse: separate; border-spacing: 0; }
+@media (max-width: 520px) { .t th, .t td { padding: 0 12px; } .t th:first-child, .t td:first-child { padding-left: 20px; } .share { gap: 8px; } }
 .t th, .t td { padding: 0 20px; height: 52px; border-bottom: 1px solid var(--hairline); text-align: left; vertical-align: middle; font-size: 14px; line-height: 1.4; }
 .t thead th { height: 36px; font-size: 12px; font-weight: 500; color: var(--muted); background: var(--table-head); }
 .t tbody tr:last-child td, .t tbody tr:last-child th { border-bottom: 0; }

@@ -84,7 +84,7 @@ export default function Usage() {
           <span className="meta">{u.send_avg}</span>
         </div>
         <div className="card" style={{ overflowX: 'auto' }}>
-          <table className="t" style={{ minWidth: 560 }}>
+          <table className="t">
             <thead>
               <tr>
                 <th scope="col" style={{ width: '36%' }}>Where</th>

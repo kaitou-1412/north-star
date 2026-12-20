@@ -3,6 +3,19 @@ import { api, connection, type Pill } from './api'
 
 // ---------- small pieces ----------
 
+/** True while the media query matches; follows window resizes. */
+export function useMediaQuery(query: string) {
+  const [on, setOn] = useState(() => window.matchMedia(query).matches)
+  useEffect(() => {
+    const mq = window.matchMedia(query)
+    const onChange = () => setOn(mq.matches)
+    onChange()
+    mq.addEventListener('change', onChange)
+    return () => mq.removeEventListener('change', onChange)
+  }, [query])
+  return on
+}
+
 export function Ring({ pct, size, stroke, color = 'var(--accent)', track = 'var(--fill-strong)', tick }: {
   pct: number; size: number; stroke: number; color?: string; track?: string; tick?: number | null
 }) {
@@ -178,7 +191,7 @@ function AppearanceMenu() {
     { mode: 'dark', label: 'Dark', hint: 'Always dark.' },
   ]
   return (
-    <span ref={ref} style={{ position: 'relative', display: 'flex' }}>
+    <span ref={ref} className="menu-anchor">
       <button type="button" className="round-btn" aria-label="Appearance" aria-expanded={open} aria-haspopup="menu" title="Appearance" onClick={() => setOpen(!open)}>
         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true"><circle cx="12" cy="12" r="8" /><path d="M12 4a8 8 0 0 0 0 16z" fill="currentColor" /></svg>
       </button>
@@ -292,12 +305,20 @@ export function Layout({ active, appName, aiSoon, children }: { active: string; 
     else if (window.innerWidth >= 1100) setPinned(localStorage.getItem(pinKey) !== 'hidden')
   }, [focusPage])
 
+  // Below 1100 px the sidebar is a temporary menu (it stacks above the page or
+  // squeezes it), so choosing a page closes it, as a menu would.
+  useEffect(() => {
+    if (window.innerWidth < 1100) { setPinned(false); setPeek(false) }
+  }, [active])
+
   const toggle = useCallback(() => {
     clearTimeout(timer.current)
     setPeek(false)
     setPinned((p) => {
       const next = !p
-      if (!focusPage) localStorage.setItem(pinKey, next ? 'shown' : 'hidden')
+      // Only a wide window's choice is remembered: closing the temporary menu
+      // in a narrow window must not hide the sidebar next time the window is wide.
+      if (!focusPage && window.innerWidth >= 1100) localStorage.setItem(pinKey, next ? 'shown' : 'hidden')
       return next
     })
   }, [focusPage])
