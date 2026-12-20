@@ -71,7 +71,7 @@ Status: analysis only. Nothing here is fixed yet.
 
 ## Claude usage: "how much more can I do?"
 
-1. **Estimates hide their basis.** "~37 sends" should say "based on your last 30 days"
+1. **[Fixed in design 2026-12-20] Estimates hide their basis.** "~37 sends" should say "based on your last 30 days"
    on hover or in small text, and show a range when data is thin.
 2. **Stale snapshot not obvious.** If the status line hasn't run for hours, the percentage
    is old. Show the age prominently when it's over 30 minutes and dim the ring.
