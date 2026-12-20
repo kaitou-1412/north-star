@@ -225,6 +225,7 @@ function TellClaude({ initial, onChanged, online }: { initial: InboxItem | null;
   const [toastState, setToast] = useState<ToastState>(null)
   const [resetLabel, setResetLabel] = useState('')
   const box = useRef<HTMLTextAreaElement>(null)
+  const startedRef = useRef<{ id: number; at: number }>({ id: 0, at: 0 })
 
   const loadRecent = () => api.recent().then(setRecent).catch(() => {})
   useEffect(() => { if (recentOpen) loadRecent() }, [recentOpen, item?.status])
@@ -234,9 +235,11 @@ function TellClaude({ initial, onChanged, online }: { initial: InboxItem | null;
     if (item?.status === 'ready') setPicks((item.proposals ?? []).map(() => true))
     if (item?.status === 'failed' && item.error_kind === 'limit') api.limits().then((p) => setResetLabel(p.week && p.pct >= 95 ? p.week_reset : p.session_reset)).catch(() => {})
     if (item?.status !== 'thinking') return
-    const started = Date.now()
-    setElapsed(0)
-    const tick = setInterval(() => setElapsed(Math.floor((Date.now() - started) / 1000)), 1000)
+    // Count from when this note started, not from the latest step change.
+    if (startedRef.current.id !== item.id) startedRef.current = { id: item.id, at: item.created_at ? Date.parse(item.created_at) : Date.now() }
+    const started = startedRef.current.at
+    setElapsed(Math.max(0, Math.floor((Date.now() - started) / 1000)))
+    const tick = setInterval(() => setElapsed(Math.max(0, Math.floor((Date.now() - started) / 1000))), 1000)
     const poll = setInterval(async () => {
       try {
         const next = await api.inbox(item.id)

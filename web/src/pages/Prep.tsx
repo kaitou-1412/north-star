@@ -104,6 +104,9 @@ function PrepPage({ p, refresh }: { p: PrepData; refresh: () => Promise<void> })
     setActive(id)
     setOpenSec(u.secId)
     setPalette(false)
+    // Start the next question at its top, not wherever the last one was scrolled to.
+    const reader = document.querySelector('.reader')
+    if (reader && reader.getBoundingClientRect().top < 0) window.scrollTo({ top: window.scrollY + reader.getBoundingClientRect().top - 16 })
   }
   const nextId = (from: string) => {
     if (filter === 'due') {

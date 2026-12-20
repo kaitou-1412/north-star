@@ -40,7 +40,7 @@ export default function Usage() {
 
       <section aria-labelledby="sum-h" className="card stand">
         <div className="stack" style={{ gap: 8 }}>
-          <h2 id="sum-h" className="next-label">Where you stand</h2>
+          <h2 id="sum-h" className="small-label">Where you stand</h2>
           <p className="stand-head">{u.headline}</p>
           {u.detail && <p style={{ margin: 0, fontSize: 15, lineHeight: 1.55, color: 'var(--ink-2)' }}>{u.detail}</p>}
         </div>
