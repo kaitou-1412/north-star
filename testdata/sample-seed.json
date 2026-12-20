@@ -1,0 +1,36 @@
+{
+  "display_name": "Alex Doe",
+  "goal": "a senior backend offer at a product company.",
+  "targets": [
+    {"key": "dsa", "label": "DSA problems", "goal": 10},
+    {"key": "design", "label": "Design answers out loud", "goal": 10},
+    {"key": "apps", "label": "Applications and follow-ups", "goal": 10},
+    {"key": "project", "label": "Project hours", "goal": 6}
+  ],
+  "milestones": [
+    {"label": "Algorithms sheet", "value": 120, "total": 150, "note": "120 of 150"},
+    {"label": "Distributed systems book", "value": 14, "total": 14, "note": "Done"},
+    {"label": "Mock interviews", "value": 1, "total": 8, "note": "1 of 8 this quarter"}
+  ],
+  "routine": [
+    {"when": "Monday to Friday", "what": "2 timed DSA problems and 2 design answers out loud"},
+    {"when": "Saturday", "what": "Side project, 2–3 h"},
+    {"when": "Sunday", "what": "Mock interview and weekly review"}
+  ],
+  "routine_tasks": [
+    {"weekdays": [1,2,3,4,5], "title": "2 timed DSA problems", "area": "Career · DSA", "est_min": 60, "metric_key": "dsa", "metric_amount": 2},
+    {"weekdays": [1,2,3,4,5], "title": "Answer 2 system design questions out loud", "area": "Career · System design", "est_min": 25, "metric_key": "design", "metric_amount": 2},
+    {"weekdays": [6], "title": "Side project session", "area": "Career · Project", "est_min": 150, "metric_key": "project", "metric_amount": 2.5},
+    {"weekdays": [0], "title": "Mock interview", "area": "Career · Prep", "est_min": 60},
+    {"weekdays": [0], "title": "Weekly review", "area": "Life", "est_min": 20}
+  ],
+  "applications": [
+    {"company": "Acme Corp", "role": "Backend Engineer", "stage": "interviewing", "last_touch": "2026-01-05", "next_action": "Prepare for the system design round", "next_date": "2026-01-09"},
+    {"company": "Globex", "role": "Senior Engineer", "stage": "applied", "last_touch": "2026-01-02", "next_action": "Follow up by email"},
+    {"company": "Initech", "role": "Platform Engineer", "stage": "drafted", "next_action": "Submit the application", "next_date": "2026-01-12"}
+  ],
+  "today": [
+    {"title": "LeetCode daily question", "area": "Career · DSA", "est_min": 30, "metric_key": "dsa", "metric_amount": 1},
+    {"title": "Follow up with Globex", "area": "Career · Applications", "est_min": 5, "metric_key": "apps", "metric_amount": 1}
+  ]
+}

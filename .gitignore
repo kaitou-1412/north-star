@@ -1,0 +1,17 @@
+# Build output
+bin/
+web/node_modules/
+web/dist/*
+!web/dist/.gitkeep
+coverage.out
+
+# Personal data never belongs in this repo (it lives in ~/.north-star)
+*.db
+*.db-*
+.env
+context.md
+seed.json
+limits.json
+
+.DS_Store
+*.tsbuildinfo
