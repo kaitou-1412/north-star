@@ -201,7 +201,8 @@ type FailCopy = { title: string; body: string; cmd?: string; action: 'again' | '
 function failCopy(it: InboxItem, resetLabel: string): FailCopy {
   switch (it.error_kind) {
     case 'not_installed':
-      return { title: 'Claude Code isn’t installed on this Mac', body: 'North Star sends your note through Claude Code. Install it in Terminal, sign in once, then send again. Your note is still in the box.', cmd: 'curl -fsSL https://claude.ai/install.sh | bash', action: 'again' }
+      // Not finding claude also happens when it is installed somewhere North Star's PATH doesn't reach.
+      return { title: 'North Star can’t find Claude Code', body: 'North Star sends your note through the claude command and couldn’t find it. If Claude Code isn’t installed, install it in Terminal and sign in once. If it is, run make agent in the north-star folder (or restart North Star from a Terminal where claude works) so it can find it. Then send again; your note is still in the box.', cmd: 'curl -fsSL https://claude.ai/install.sh | bash', action: 'again' }
     case 'logged_out':
       return { title: 'Claude Code isn’t signed in', body: 'Run this in Terminal and sign in with your Claude account, then send again. Your note is still in the box.', cmd: 'claude', action: 'again' }
     case 'limit':
@@ -433,7 +434,7 @@ function when(iso: string) {
   return d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })
 }
 
-const failLabel: Record<string, string> = { not_installed: 'Claude Code not installed', logged_out: 'not signed in', limit: 'usage limit', timeout: 'timed out', other: 'Claude Code error' }
+const failLabel: Record<string, string> = { not_installed: 'Claude Code not found', logged_out: 'not signed in', limit: 'usage limit', timeout: 'timed out', other: 'Claude Code error' }
 
 function Recent({ items, current, onUndo, onRetry }: { items: InboxItem[]; current: InboxItem | null; onUndo: (id: number) => Promise<void>; onRetry: (note: string) => void }) {
   const [busy, setBusy] = useState(false)

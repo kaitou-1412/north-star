@@ -12,6 +12,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"log/slog"
 	"os"
 	"os/exec"
@@ -109,7 +110,8 @@ const (
 
 // Classify names the kind of failure from what Claude Code printed.
 func Classify(err error, text string) string {
-	if errors.Is(err, exec.ErrNotFound) {
+	// A bare name missing from PATH gives ErrNotFound; a missing absolute path, ErrNotExist.
+	if errors.Is(err, exec.ErrNotFound) || errors.Is(err, fs.ErrNotExist) {
 		return ErrNotInstalled
 	}
 	// "Context limit reached" means the conversation is too long, not the plan's limit.
@@ -181,7 +183,8 @@ func (r *Runner) run(ctx context.Context, inboxID int64, note string) (string, s
 		}
 		kind := Classify(err, msg)
 		if kind == ErrNotInstalled {
-			return "", "The claude command wasn't found.", kind
+			r.Log.Warn("claude not found", "bin", r.ClaudeBin, "path", os.Getenv("PATH"))
+			return "", "The claude command isn't on North Star's PATH.", kind
 		}
 		return "", truncate(msg, 300), kind
 	}

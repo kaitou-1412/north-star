@@ -2,6 +2,7 @@ package claude
 
 import (
 	"fmt"
+	"io/fs"
 	"os/exec"
 	"testing"
 )
@@ -15,6 +16,7 @@ func TestClassify(t *testing.T) {
 		text string
 	}{
 		{ErrNotInstalled, fmt.Errorf("start: %w", exec.ErrNotFound), ""},
+		{ErrNotInstalled, &fs.PathError{Op: "fork/exec", Path: "/opt/claude", Err: fs.ErrNotExist}, ""},
 
 		{ErrLimit, nil, "You've hit your limit · resets 7:50am (Asia/Calcutta)"},
 		{ErrLimit, nil, "You've hit your session limit · resets 7:50am"},
