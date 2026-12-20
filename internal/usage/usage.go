@@ -426,7 +426,7 @@ func Build(es []entry, in Inputs) Report {
 	}
 	estimate := func(per float64, unitFmt string) string {
 		if per <= 0 || tokensPerPct <= 0 {
-			return "—"
+			return ""
 		}
 		return fmt.Sprintf(unitFmt, left*tokensPerPct/per)
 	}
@@ -439,7 +439,7 @@ func Build(es []entry, in Inputs) Report {
 		{Value: msgsLeft, Unit: "messages", What: "Chat in Claude Code"},
 	}
 	for i := range r.Capacity {
-		if r.Capacity[i].Value == "—" {
+		if r.Capacity[i].Value == "" {
 			r.Capacity[i].What += " · not enough history yet"
 		}
 	}
@@ -480,9 +480,9 @@ func analysis(now time.Time, l *Limits, sessPct, weekPct float64, weekReset, ses
 	}
 	var head string
 	switch {
-	case sends != "—" && hours != "—":
+	case sends != "" && hours != "":
 		head = fmt.Sprintf("%s About %s North Star sends, or %s hours of coding, left%s.", mood, strings.TrimPrefix(sends, "~"), strings.TrimPrefix(hours, "~"), reset)
-	case sends != "—":
+	case sends != "":
 		head = fmt.Sprintf("%s %d%% of your session left%s, about %s North Star sends.", mood, int(math.Round(100-sessPct)), reset, strings.TrimPrefix(sends, "~"))
 	default:
 		head = fmt.Sprintf("%s %d%% of your session left%s.", mood, int(math.Round(100-sessPct)), reset)

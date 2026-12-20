@@ -13,7 +13,7 @@ const funnelLabel: Record<string, string> = { drafted: 'Drafted', applied: 'Appl
 const dueChip: Record<string, string> = { Overdue: 'red', Today: 'orange', 'No date': 'gray' }
 
 function shortDate(d: string) {
-  if (!d) return '—'
+  if (!d) return 'Unknown'
   const dt = new Date(d + 'T00:00:00')
   return dt.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })
 }
@@ -124,7 +124,7 @@ export default function Career() {
                           <th scope="row" style={{ fontWeight: 600 }}>{a.company}</th>
                           <td>{a.role}</td>
                           <td className="muted">{shortDate(a.last_touch)}</td>
-                          <td>{a.next_action ? `${a.next_action}${a.next_date ? ', ' + shortDate(a.next_date) : ''}` : <span className="meta">—</span>}</td>
+                          <td>{a.next_action ? `${a.next_action}${a.next_date ? ', ' + shortDate(a.next_date) : ''}` : <span className="meta">No next step</span>}</td>
                         </tr>
                       ))}
                     </tbody>

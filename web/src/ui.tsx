@@ -84,7 +84,7 @@ function ClaudePill() {
 export function Layout({ active, appName, children }: { active: string; appName: string; children: ReactNode }) {
   useEffect(() => {
     const page = navItems.find((n) => n.key === active)?.label ?? (active === 'usage' ? 'Claude usage' : '')
-    document.title = page ? `${page} — ${appName}` : appName
+    document.title = page ? `${page} · ${appName}` : appName
   }, [active, appName])
   return (
     <div className="shell">

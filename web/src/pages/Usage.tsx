@@ -35,7 +35,7 @@ export default function Usage() {
             <div className="caps">
               {u.capacity.map((c) => (
                 <div key={c.unit} className="cap">
-                  <strong>{c.value}<span> {c.unit}</span></strong>
+                  <strong>{c.value || <span style={{ fontSize: 17 }}>No estimate</span>}{c.value && <span> {c.unit}</span>}</strong>
                   <span>{c.what}</span>
                 </div>
               ))}
@@ -110,7 +110,7 @@ function LimitCard({ w }: { w: WindowStat }) {
       <div className="limit-top">
         <div className="ring-wrap" role="img" aria-label={w.percent === null ? 'No data yet' : `${w.percent}% used`}>
           <Ring pct={(w.percent ?? 0) / 100} size={88} stroke={10} />
-          <div className="ring-label"><strong style={{ fontSize: 22 }}>{w.percent === null ? '—' : `${w.percent}%`}</strong></div>
+          <div className="ring-label"><strong style={{ fontSize: 22 }}>{w.percent === null ? 'No data' : `${w.percent}%`}</strong></div>
         </div>
         <div className="stack" style={{ gap: 4, minWidth: 0 }}>
           <h3>{w.title}</h3>
