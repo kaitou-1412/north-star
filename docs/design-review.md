@@ -29,7 +29,7 @@ Status: analysis only. Nothing here is fixed yet.
 1. **Next up has no time context.** It says "1 h" but not whether that fits the time left
    today. A small "about 4 h of work, 2.5 h left in your evening" line would make the
    trade-off visible. Needs a setting for the end of the working day.
-2. **"Not now" has no visible result.** The task silently moves to the end. Show a short
+2. **[Fixed in design 2026-12-20] "Not now" has no visible result.** The task silently moves to the end. Show a short
    confirmation ("Moved to the end of today") with Undo, the same pattern as Apply/Undo.
 3. **Tell Claude has no history.** Past notes and what was applied disappear. A small
    "Recent" link under the box (last 5 notes, status, Undo where still possible) keeps the
