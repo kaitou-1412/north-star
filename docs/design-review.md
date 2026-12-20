@@ -48,7 +48,7 @@ Status: analysis only. Nothing here is fixed yet.
    funnel stays honest.
 2. **Funnel counts only open items.** "Offer 0" and no rejected count hides outcomes. Add
    "Closed" as a quiet fifth step, and show response rate once there is enough data.
-3. **Needs you has no undo.** Mark done clears the next action immediately. Give it the same
+3. **[Fixed in design 2026-12-20] Needs you has no undo.** Mark done clears the next action immediately. Give it the same
    Undo toast as everything else.
 4. **Prep milestones can't be updated** (planned: + buttons and Claude's update_milestone).
    Until then the bars are decoration, which breaks "every control does something".
