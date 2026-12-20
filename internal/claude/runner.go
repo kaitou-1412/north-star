@@ -112,13 +112,24 @@ func Classify(err error, text string) string {
 	if errors.Is(err, exec.ErrNotFound) {
 		return ErrNotInstalled
 	}
-	t := strings.ToLower(text)
+	// "Context limit reached" means the conversation is too long, not the plan's limit.
+	t := strings.ReplaceAll(strings.ToLower(text), "context limit reached", "")
+	has := func(subs ...string) bool {
+		for _, s := range subs {
+			if strings.Contains(t, s) {
+				return true
+			}
+		}
+		return false
+	}
 	switch {
-	case strings.Contains(t, "usage limit") || strings.Contains(t, "rate limit") || strings.Contains(t, "limit reached") ||
-		strings.Contains(t, "limit will reset") || strings.Contains(t, "out of extra usage"):
+	// Claude Code 2.x says "You've hit your limit · resets 7:50am" (also session,
+	// usage and monthly spend limit); older versions said "usage limit reached".
+	case strings.Contains(t, "hit your") && strings.Contains(t, "limit"),
+		has("usage limit", "rate limit", "limit reached", "limit will reset", "out of extra usage"):
 		return ErrLimit
-	case strings.Contains(t, "not logged in") || strings.Contains(t, "please run /login") || strings.Contains(t, "log in") ||
-		strings.Contains(t, "invalid api key") || strings.Contains(t, "oauth token") || strings.Contains(t, "authentication"):
+	case has("not logged in", "not signed in", "/login", "log in", "login expired", "session expired",
+		"invalid api key", "oauth token", "access token is invalid", "invalid bearer token", "authentication"):
 		return ErrLoggedOut
 	}
 	return ErrOther
