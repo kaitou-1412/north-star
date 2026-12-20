@@ -145,6 +145,7 @@ func serve(st *store.Store, log *slog.Logger, dataDir, dbPath, addr string) erro
 		LimitsPath: filepath.Join(dataDir, "limits.json"),
 		ChatDir:    chatDir,
 		Prep:       &app.PrepFiles{},
+		Restart:    restartInfo(),
 	}
 	queueCtx, stopQueue := context.WithCancel(ctx)
 	defer stopQueue()
@@ -164,6 +165,15 @@ func serve(st *store.Store, log *slog.Logger, dataDir, dbPath, addr string) erro
 	shutdown, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	return hs.Shutdown(shutdown)
+}
+
+// restartInfo names the command that starts this server again. launchd sets
+// XPC_SERVICE_NAME to the job's label (Terminal apps set it to "0").
+func restartInfo() api.Restart {
+	if label := os.Getenv("XPC_SERVICE_NAME"); label != "" && label != "0" {
+		return api.Restart{Command: fmt.Sprintf("launchctl kickstart -k gui/%d/%s", os.Getuid(), label), Managed: true}
+	}
+	return api.Restart{Command: "./bin/north-star serve"}
 }
 
 // importContext loads <data>/context.md into the database once.

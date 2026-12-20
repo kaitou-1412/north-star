@@ -43,6 +43,18 @@ make build                                   # builds the UI and bin/north-star
 
 `claude_cwd` decides which Claude Code memory and project settings Tell Claude loads.
 
+### Start at login (macOS)
+
+```sh
+make agent        # runs north-star serve as a LaunchAgent: starts at login, restarts after a crash
+make restart      # after make build, so the running copy picks up the new binary
+make agent-remove # back to starting it by hand
+```
+
+The agent logs to `~/.north-star/server.log` (or `$NORTH_STAR_HOME/server.log`). It puts the folder
+`claude` lives in on its PATH, so run `make agent` again if you install or move Claude Code. If
+something else already serves port 7474, stop it first.
+
 Optional Claude Code integration:
 
 ```sh

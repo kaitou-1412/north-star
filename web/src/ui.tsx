@@ -367,16 +367,19 @@ export function useOnline() {
 }
 
 function OfflineBanner() {
+  const { command, managed } = connection.restart()
   return (
     <div className="offline">
       <div className="banner" role="alert">
         <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="var(--warn)" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M2 8.8a15 15 0 0 1 20 0M5.5 12.5a10 10 0 0 1 13 0M9 16.1a5 5 0 0 1 6 0M12 20h.01M3 3l18 18" /></svg>
         <div className="banner-body">
           <p className="title2">North Star isn’t running</p>
-          <p>Changes can’t be saved until it’s back. Start it in Terminal from the north-star folder, and this page reconnects by itself.</p>
+          <p>{managed
+            ? 'Changes can’t be saved until it’s back. It restarts by itself within 30 seconds. If this stays, restart it in Terminal; the log is server.log in your North Star data folder. This page reconnects by itself.'
+            : 'Changes can’t be saved until it’s back. Start it in Terminal from the north-star folder, and this page reconnects by itself.'}</p>
           <div className="cmd-row">
-            <code className="cmd">./bin/north-star serve</code>
-            <CopyButton text="./bin/north-star serve" />
+            <code className="cmd">{command}</code>
+            <CopyButton text={command} />
             <button type="button" className="link-btn small" onClick={() => connection.retry()}>Try now</button>
           </div>
         </div>

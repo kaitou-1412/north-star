@@ -32,6 +32,14 @@ type Server struct {
 	Web        fs.FS  // built UI (index.html at the root)
 	Log        *slog.Logger
 	Prep       *app.PrepFiles
+	Restart    Restart // how to start the server again, shown when it is down
+}
+
+// Restart tells the page how to bring the server back, so the offline banner
+// (shown when the page can no longer reach it) can name the right command.
+type Restart struct {
+	Command string `json:"command"`
+	Managed bool   `json:"managed"` // launchd runs it and restarts it after a crash
 }
 
 // Routes returns the HTTP handler.
@@ -135,7 +143,11 @@ func (s *Server) meta(w http.ResponseWriter, r *http.Request) {
 	if first := strings.Fields(name); len(first) > 0 {
 		title = first[0] + "'s North Star"
 	}
-	writeJSON(w, http.StatusOK, map[string]string{"display_name": name, "app_name": title})
+	restart := s.Restart
+	if restart.Command == "" {
+		restart.Command = "./bin/north-star serve"
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"display_name": name, "app_name": title, "restart": restart})
 }
 
 func (s *Server) home(w http.ResponseWriter, r *http.Request) {

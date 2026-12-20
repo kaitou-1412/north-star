@@ -178,8 +178,14 @@ function setOnline(v: boolean) {
   }
 }
 
+// How to start the server again: learnt from /api/meta while it is up, so the
+// offline banner can show it once the server is gone.
+export type Restart = { command: string; managed: boolean }
+let restart: Restart = { command: './bin/north-star serve', managed: false }
+
 export const connection = {
   online: () => online,
+  restart: () => restart,
   subscribe(l: Listener) {
     listeners.add(l)
     return () => { listeners.delete(l) }
@@ -215,7 +221,10 @@ async function call<T>(method: string, path: string, body?: unknown): Promise<T>
 }
 
 export const api = {
-  meta: () => call<{ app_name: string; display_name: string }>('GET', '/meta'),
+  meta: () => call<{ app_name: string; display_name: string; restart?: Restart }>('GET', '/meta').then((m) => {
+    if (m.restart?.command) restart = m.restart
+    return m
+  }),
   home: () => call<Home>('GET', '/home'),
   planDay: () => call<{ created: number }>('POST', '/plan-day'),
   setDone: (id: number, done: boolean) => call('POST', `/tasks/${id}/done`, { done }),

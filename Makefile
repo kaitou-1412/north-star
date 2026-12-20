@@ -1,6 +1,6 @@
 BIN := bin/north-star
 
-.PHONY: build web run test vet clean
+.PHONY: build web run test vet clean agent agent-remove restart
 
 build: web ## Build the UI and the Go binary
 	go build -o $(BIN) ./cmd/north-star
@@ -20,3 +20,12 @@ vet:
 
 clean:
 	rm -rf bin web/dist/assets web/dist/index.html
+
+agent: build ## Start North Star at login with launchd (macOS) and restart it if it crashes
+	scripts/agent.sh install
+
+agent-remove: ## Stop starting North Star at login
+	scripts/agent.sh remove
+
+restart: ## Restart the launchd copy, e.g. after make build
+	launchctl kickstart -k gui/$$(id -u)/com.github.kaitou-1412.north-star
