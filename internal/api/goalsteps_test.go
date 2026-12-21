@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/kaitou-1412/north-star/internal/app"
 	"github.com/kaitou-1412/north-star/internal/store"
@@ -218,4 +219,45 @@ func TestAmbientWeatherAndThought(t *testing.T) {
 		t.Errorf("unlock: %+v", u)
 	}
 	_ = store.Project{}
+}
+
+func TestThoughtIsWrittenByClaudeOnceThenReused(t *testing.T) {
+	s, h := newServer(t)
+	dir := t.TempDir()
+	bin := filepath.Join(dir, "claude")
+	os.WriteFile(bin, []byte("#!/bin/sh\necho x >> "+filepath.Join(dir, "calls")+"\necho '{\"type\":\"result\",\"is_error\":false,\"result\":\"Two of five done; the 20-minute answer next.\"}'\n"), 0o755)
+	s.Runner.ClaudeBin = bin
+	s.Runner.DataDir = dir
+	var a map[string]any
+	do(t, h, "GET", "/api/ambient", "", &a)
+	th := a["thought"].(map[string]any)
+	if a["thought_pending"] != true || th["by"] != "From today’s plan" || th["text"] == "" {
+		t.Fatalf("first call: rules line while Claude writes: %+v", a)
+	}
+	for i := 0; i < 500 && !s.thoughtDone(); i++ { // up to 10 s: process start is slow when the whole suite runs at once
+		time.Sleep(20 * time.Millisecond)
+	}
+	do(t, h, "GET", "/api/ambient", "", &a)
+	th = a["thought"].(map[string]any)
+	if th["text"] != "Two of five done; the 20-minute answer next." || !strings.HasPrefix(th["by"].(string), "Claude, ") || a["thought_pending"] != false {
+		t.Fatalf("second call: %+v", a)
+	}
+	do(t, h, "GET", "/api/ambient", "", nil)
+	if b, _ := os.ReadFile(filepath.Join(dir, "calls")); strings.Count(string(b), "x") != 1 {
+		t.Errorf("same moment should reuse the line, Claude ran %d times", strings.Count(string(b), "x"))
+	}
+}
+
+func TestThoughtFallsBackToRulesWhenClaudeFails(t *testing.T) {
+	s, h := newServer(t) // its runner's claude doesn't exist
+	var a map[string]any
+	do(t, h, "GET", "/api/ambient", "", &a)
+	for i := 0; i < 500 && !s.thoughtDone(); i++ { // up to 10 s: process start is slow when the whole suite runs at once
+		time.Sleep(20 * time.Millisecond)
+	}
+	do(t, h, "GET", "/api/ambient", "", &a)
+	th := a["thought"].(map[string]any)
+	if th["by"] != "From today’s plan" || a["thought_pending"] != false {
+		t.Fatalf("after a failed run: rules line, no retry for this moment: %+v", a)
+	}
 }

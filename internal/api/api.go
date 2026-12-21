@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/go-chi/chi/v5"
@@ -36,6 +37,9 @@ type Server struct {
 	Restart    Restart // how to start the server again, shown when it is down
 	DataDir    string  // holds context.md
 	Weather    *weather.Client
+
+	thoughtMu   sync.Mutex
+	thoughtBusy bool // a thought is being written
 }
 
 // Restart tells the page how to bring the server back, so the offline banner

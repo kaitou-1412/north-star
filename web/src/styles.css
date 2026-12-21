@@ -682,7 +682,7 @@ textarea.field { padding: 10px 12px; line-height: 1.45; resize: vertical; }
 .wx-temp { font-size: 28px; font-weight: 600; letter-spacing: -0.02em; line-height: 1.1; }
 .wx-tip { margin: 0; font-size: 14px; line-height: 1.45; color: var(--ink-2); }
 .thought { margin: 0; display: flex; flex-direction: column; gap: 6px; padding: 0 2px; max-width: 760px; }
-.thought blockquote { margin: 0; font-size: 17px; line-height: 1.5; font-style: italic; color: var(--ink); }
+.thought-text { margin: 0; font-size: 17px; line-height: 1.5; color: var(--ink); max-width: 68ch; }
 .next-row { display: flex; flex-wrap: wrap; gap: 16px; align-items: stretch; }
 .next-row > .next { flex: 3 1 440px; min-width: 0; padding: 26px 28px; gap: 20px; }
 .next-row .next-body { flex-basis: 240px; }

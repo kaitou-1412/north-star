@@ -38,6 +38,7 @@ export type Ambient = {
   thought: { label: string; text: string; by: string }
   weather: { temp: number; hi: number; lo: number; city: string; sky: string; icon: 'sun' | 'moon' | 'cloud' | 'rain'; tip: string; live: boolean } | null
   needs_location: boolean
+  thought_pending: boolean // Claude is writing a new line for this moment
 }
 export type ContextDoc = { body: string; hash: string; path: string; exists: boolean; saved_at?: string }
 
