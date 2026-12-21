@@ -675,7 +675,7 @@ textarea.field { padding: 10px 12px; line-height: 1.45; resize: vertical; }
   .ring-progress { transition: stroke-dasharray 0.5s ease; }
 }
 
-/* ---------- goal steps: Home, Projects, About me (Round 2) ---------- */
+/* ---------- goal steps: Home and Projects (Round 2) ---------- */
 .home-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 24px; flex-wrap: wrap; }
 .wx { flex: 1 1 260px; max-width: 340px; padding: 16px 18px; display: flex; flex-direction: column; gap: 8px; }
 .wx-top { display: flex; align-items: center; gap: 12px; }
@@ -730,7 +730,6 @@ textarea.field { padding: 10px 12px; line-height: 1.45; resize: vertical; }
 .link-row:last-child { border-bottom: 0; }
 .link-row a { text-decoration: none; }
 .back-link { align-self: flex-start; display: inline-flex; align-items: center; min-height: 32px; font-size: 15px; font-weight: 500; text-decoration: none; }
-.ctx-field { min-height: 520px; font: 14px/1.55 var(--mono); padding: 12px 14px; resize: vertical; }
 
 .fillbox { display: flex; flex-direction: column; gap: 12px; padding: 18px 20px; border-radius: 14px; background: var(--note-bg); }
 .fillbox h3 { margin: 0; font-size: 15px; font-weight: 600; color: var(--note-text); }

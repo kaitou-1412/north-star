@@ -49,7 +49,6 @@ export const icons = {
   health: 'M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z',
   finances: 'M4 19h16M6 16V10M10 16V6M14 16v-4M18 16V8',
   projects: 'M12 3l9 4.5-9 4.5-9-4.5zM3 12l9 4.5 9-4.5M3 16.5l9 4.5 9-4.5',
-  me: 'M12 4.5a3.5 3.5 0 1 1 0 7 3.5 3.5 0 0 1 0-7zM5 20a7 7 0 0 1 14 0',
 }
 
 export function Icon({ d, size = 20, width = 1.8 }: { d: string; size?: number; width?: number }) {
@@ -268,7 +267,6 @@ const navItems = [
   { key: 'projects', label: 'Projects', href: '/projects', icon: icons.projects, sub: true },
   { key: 'health', label: 'Health', href: '/health', icon: icons.health, soon: true },
   { key: 'finances', label: 'Finances', href: '/finances', icon: icons.finances, soon: true },
-  { key: 'about', label: 'About me', href: '/about', icon: icons.me },
 ]
 
 const pinKey = 'north-star.sidebar'

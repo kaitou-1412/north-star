@@ -249,14 +249,18 @@ next steps are backlog sources for Home; nothing should end on "done" while time
 ### Health and Finances [Designed on the canvas 2026-12-21]
 1. "Unlocks after 3 weeks of using Career daily" has no counter. Show "Day N of 21".
 
-### About me [New page, designed on the canvas 2026-12-21]
-1. context.md was imported once and then edited only in the app, so the file and the database copy
-   drifted. *Fix:* an About me page (sidebar, after Finances) edits the file itself, in sync both
-   ways: In sync, Unsaved edits, and Changed in the file (Reload from the file, or Keep mine).
-   Markdown files stay the only record: PLAN.md checkboxes, prep answers, context.md.
+### About me [Removed 2026-12-22]
+It edited context.md in the app, a rare task that took a sidebar slot and a whole page, and
+Ruban found it gimmicky. context.md stays the record Claude reads on every run; edit it in any
+text editor.
 
-### Usage
-No change: it already answers how much more you can do, and nothing on it is a next step.
+### Usage [History designed on the canvas 2026-12-22]
+1. The page shows only the current windows, so there's no way to see how usage changes over time.
+   *Fix:* a History line chart under Limits. Day is the default (one point a day, last 30 days);
+   Week (last 12 weeks) and Month (last 12 months) switch it. It plots tokens including cache
+   reads, like the cards above, with a dashed average line, the busiest point, the running period
+   marked "so far", a hover or keyboard tooltip, and Show as a table. Claude Code keeps about 30
+   days of logs, so North Star will save daily totals itself for the history to grow.
 
 Interview prep detail: 52 answers in interview-prep-qa.md still hold a **[...]** placeholder (the
 design's sample data matches 50 of them). Career's Prep milestones stay as a summary with links to

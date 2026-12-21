@@ -138,40 +138,6 @@ func TestPrepFillWritesOnlyTheBlank(t *testing.T) {
 	}
 }
 
-func TestContextSyncsBothWaysAndRefusesStaleSaves(t *testing.T) {
-	s, h := newServer(t)
-	s.DataDir = t.TempDir()
-	path := filepath.Join(s.DataDir, "context.md")
-	os.WriteFile(path, []byte("# Context\nv1\n"), 0o600)
-	var c struct {
-		Body string `json:"body"`
-		Hash string `json:"hash"`
-	}
-	do(t, h, "GET", "/api/context", "", &c)
-	if c.Body != "# Context\nv1\n" || c.Hash == "" {
-		t.Fatalf("get: %+v", c)
-	}
-	if db, _ := s.Store.Context(context.Background()); db != c.Body {
-		t.Errorf("database copy should follow the file: %q", db)
-	}
-	var saved struct {
-		Hash string `json:"hash"`
-	}
-	if code := do(t, h, "PUT", "/api/context", `{"body":"# Context\nv2\n","base_hash":"`+c.Hash+`"}`, &saved); code != 200 {
-		t.Fatalf("save: %d", code)
-	}
-	if b, _ := os.ReadFile(path); string(b) != "# Context\nv2\n" {
-		t.Fatalf("file: %q", b)
-	}
-	os.WriteFile(path, []byte("# Context\nedited in the editor\n"), 0o600)
-	if code := do(t, h, "PUT", "/api/context", `{"body":"# Context\nmine\n","base_hash":"`+saved.Hash+`"}`, nil); code != 409 {
-		t.Errorf("stale save: want 409, got %d", code)
-	}
-	if code := do(t, h, "PUT", "/api/context", `{"body":"# Context\nmine\n","base_hash":"x","force":true}`, nil); code != 200 {
-		t.Errorf("keep mine: %d", code)
-	}
-}
-
 func TestAmbientWeatherAndThought(t *testing.T) {
 	s, h := newServer(t)
 	var got map[string]any

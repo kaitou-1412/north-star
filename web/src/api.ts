@@ -40,7 +40,6 @@ export type Ambient = {
   needs_location: boolean
   thought_pending: boolean // Claude is picking a new quote for this moment
 }
-export type ContextDoc = { body: string; hash: string; path: string; exists: boolean; saved_at?: string }
 
 export type Target = { key: string; label: string; goal: number; value: number; days: number }
 export type TargetPace = Target & { expected: number; pace: string; pace_tone: 'good' | 'warn' | 'muted'; unit: string }
@@ -304,6 +303,4 @@ export const api = {
   unlock: () => call<{ days: number; need: number }>('GET', '/unlock'),
   ambient: () => call<Ambient>('GET', '/ambient'),
   setLocation: (lat: number, lon: number, city?: string) => call<{ ok: boolean; city: string; moved: boolean }>('POST', '/weather/location', { lat, lon, city }),
-  getContext: () => call<ContextDoc>('GET', '/context'),
-  putContext: (body: string, base_hash: string, force = false) => call<{ hash: string; saved_at: string }>('PUT', '/context', { body, base_hash, force }),
 }

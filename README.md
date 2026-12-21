@@ -9,7 +9,6 @@ A personal, local-only dashboard that answers one question every morning: **what
 - **Interview prep**: your prep markdown file, read live: due questions, ratings that schedule the next review, deep-dive questions one at a time, a recall timer and a practice checklist.
 - **AI engineering**: a learning path where a course or book counts as done only with a public project or blog post.
 - **Projects**: System and User facing projects, each a folder whose `PLAN.md` holds the progress (`# Phase`, `## Chapter`, and a `Done when` checklist). Ticking a box in the app writes `[x]` to that line, and edits in the file show up in the app; a line changed in the file is never overwritten.
-- **About me**: `context.md`, what Claude reads before planning, edited in the app or the file, in sync both ways.
 - **Interview prep, write-back**: answers that still hold a `**[…]**` placeholder are listed under *Fill in*; what you write replaces that placeholder in your prep file.
 - **Claude usage**: session and weekly limits, tokens used, and an estimate of how much more you can do before the limit resets. The Claude button on every page turns orange at 80% and red at 95%.
 

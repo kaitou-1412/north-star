@@ -2,13 +2,9 @@ package api
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"net/http"
-	"os"
-	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -16,7 +12,6 @@ import (
 	"github.com/go-chi/chi/v5"
 
 	"github.com/kaitou-1412/north-star/internal/app"
-	"github.com/kaitou-1412/north-star/internal/plan"
 	"github.com/kaitou-1412/north-star/internal/usage"
 	"github.com/kaitou-1412/north-star/internal/weather"
 )
@@ -24,8 +19,6 @@ import (
 func (s *Server) ambientRoutes(r chi.Router) {
 	r.Get("/ambient", s.ambient)
 	r.Post("/weather/location", s.weatherLocation)
-	r.Get("/context", s.getContext)
-	r.Put("/context", s.putContext)
 }
 
 // ambient is Home's top: the weather when a location is set, and a thought written for
@@ -212,61 +205,4 @@ func (s *Server) weatherLocation(w http.ResponseWriter, r *http.Request) {
 	}
 	cur, _ := s.Store.Setting(ctx, "weather_city", "")
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "city": cur, "moved": moved})
-}
-
-func (s *Server) contextPath() string { return filepath.Join(s.DataDir, "context.md") }
-
-func hashOf(b []byte) string {
-	sum := sha256.Sum256(b)
-	return hex.EncodeToString(sum[:8])
-}
-
-// getContext returns context.md, the file Claude reads before planning. The file is
-// the only record; the database copy follows it.
-func (s *Server) getContext(w http.ResponseWriter, r *http.Request) {
-	b, err := os.ReadFile(s.contextPath())
-	if err != nil {
-		body, _ := s.Store.Context(r.Context())
-		writeJSON(w, http.StatusOK, map[string]any{"body": body, "hash": "", "path": s.contextPath(), "exists": false})
-		return
-	}
-	if cur, _ := s.Store.Context(r.Context()); cur != string(b) {
-		s.Store.SetContext(r.Context(), string(b))
-	}
-	info, _ := os.Stat(s.contextPath())
-	writeJSON(w, http.StatusOK, map[string]any{"body": string(b), "hash": hashOf(b), "path": s.contextPath(), "exists": true,
-		"saved_at": info.ModTime().In(s.Store.Now().Location()).Format("3:04 PM")})
-}
-
-// putContext saves the page's text to context.md, unless the file changed since the page
-// loaded it (409, with the file's version, so the page can offer Reload or Keep mine).
-func (s *Server) putContext(w http.ResponseWriter, r *http.Request) {
-	var b struct {
-		Body     string `json:"body"`
-		BaseHash string `json:"base_hash"`
-		Force    bool   `json:"force"` // Keep mine: overwrite a file that changed
-	}
-	if err := decode(r, &b); err != nil {
-		s.fail(w, http.StatusBadRequest, err)
-		return
-	}
-	cur, err := os.ReadFile(s.contextPath())
-	if err == nil && !b.Force && b.BaseHash != hashOf(cur) {
-		writeJSON(w, http.StatusConflict, map[string]any{"error": "context.md changed in the file since you opened it", "body": string(cur), "hash": hashOf(cur)})
-		return
-	}
-	if err := os.MkdirAll(s.DataDir, 0o700); err != nil {
-		s.fail(w, http.StatusInternalServerError, err)
-		return
-	}
-	if err := plan.WriteAtomic(s.contextPath(), []byte(b.Body)); err != nil {
-		s.fail(w, http.StatusInternalServerError, err)
-		return
-	}
-	os.Chmod(s.contextPath(), 0o600)
-	if err := s.Store.SetContext(r.Context(), b.Body); err != nil {
-		s.fail(w, http.StatusInternalServerError, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, map[string]any{"hash": hashOf([]byte(b.Body)), "saved_at": s.Store.Now().Format("3:04 PM")})
 }
