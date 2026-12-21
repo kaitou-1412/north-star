@@ -87,6 +87,7 @@ func (s *Server) Routes() http.Handler {
 		r.Post("/inbox/{id}/queue", s.queueInbox)
 		r.Post("/inbox/{id}/unqueue", s.unqueueInbox)
 		r.Get("/usage", s.usage)
+		r.Get("/usage/history", s.usageHistory)
 		r.Get("/limits", s.limits)
 		s.goalRoutes(r)
 		s.ambientRoutes(r)
@@ -637,4 +638,49 @@ func (s *Server) usage(w http.ResponseWriter, r *http.Request) {
 		Sends30d:         sends,
 	})
 	writeJSON(w, http.StatusOK, rep)
+}
+
+// RecordUsage saves each day's Claude token total from the logs, so the history
+// outlives Claude Code's roughly 30 days of logs. Totals only ever go up.
+func (s *Server) RecordUsage(ctx context.Context) error {
+	if s.Usage == nil {
+		return nil
+	}
+	days := map[string]store.DayTokens{}
+	for k, d := range usage.Daily(s.Usage.Entries(time.Time{}), s.Store.Now().Location()) {
+		days[k] = store.DayTokens{Total: d.Total, CacheRd: d.CacheRd}
+	}
+	return s.Store.SaveUsageDays(ctx, days)
+}
+
+// RecordUsageEvery records daily totals now and then every interval until ctx ends.
+func (s *Server) RecordUsageEvery(ctx context.Context, every time.Duration) {
+	for {
+		if err := s.RecordUsage(ctx); err != nil && ctx.Err() == nil {
+			s.Log.Warn("record usage", "err", err)
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(every):
+		}
+	}
+}
+
+// usageHistory is the Usage page's History chart: ?view=day (default), week or month.
+func (s *Server) usageHistory(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	if err := s.RecordUsage(ctx); err != nil {
+		s.Log.Warn("record usage", "err", err)
+	}
+	saved, err := s.Store.UsageDays(ctx)
+	if err != nil {
+		s.fail(w, http.StatusInternalServerError, err)
+		return
+	}
+	days := map[string]usage.DayTotal{}
+	for k, d := range saved {
+		days[k] = usage.DayTotal{Total: d.Total, CacheRd: d.CacheRd}
+	}
+	writeJSON(w, http.StatusOK, usage.BuildHistory(days, r.URL.Query().Get("view"), s.Store.Now()))
 }

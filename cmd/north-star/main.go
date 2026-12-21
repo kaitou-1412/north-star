@@ -153,6 +153,7 @@ func serve(st *store.Store, log *slog.Logger, dataDir, dbPath, addr string) erro
 	queueCtx, stopQueue := context.WithCancel(ctx)
 	defer stopQueue()
 	go srv.RunQueued(queueCtx)
+	go srv.RecordUsageEvery(queueCtx, 6*time.Hour) // keeps daily token totals past Claude Code's log window
 	hs := &http.Server{Addr: addr, Handler: srv.Routes(), ReadHeaderTimeout: 10 * time.Second}
 	errc := make(chan error, 1)
 	go func() { errc <- hs.ListenAndServe() }()

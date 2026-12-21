@@ -13,6 +13,7 @@ import (
 var migrations = []func(ctx context.Context, tx *sql.Tx) error{
 	migrateDesignV1,
 	migrateGoalSteps,
+	migrateUsageDays,
 }
 
 // migrate applies every migration the database hasn't seen, each in its own transaction.

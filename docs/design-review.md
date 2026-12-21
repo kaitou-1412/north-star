@@ -254,13 +254,15 @@ It edited context.md in the app, a rare task that took a sidebar slot and a whol
 Ruban found it gimmicky. context.md stays the record Claude reads on every run; edit it in any
 text editor.
 
-### Usage [History designed on the canvas 2026-12-22]
+### Usage [History designed and built 2026-12-22]
 1. The page shows only the current windows, so there's no way to see how usage changes over time.
    *Fix:* a History line chart under Limits. Day is the default (one point a day, last 30 days);
    Week (last 12 weeks) and Month (last 12 months) switch it. It plots tokens including cache
    reads, like the cards above, with a dashed average line, the busiest point, the running period
    marked "so far", a hover or keyboard tooltip, and Show as a table. Claude Code keeps about 30
-   days of logs, so North Star will save daily totals itself for the history to grow.
+   days of logs, so North Star saves daily totals itself (usage_days, at startup, every 6 hours
+   and on each view; a day's total only goes up), and the history keeps growing. The running
+   period counts toward Busiest but not the average. Arrow keys read each point.
 
 Interview prep detail: 52 answers in interview-prep-qa.md still hold a **[...]** placeholder (the
 design's sample data matches 50 of them). Career's Prep milestones stay as a summary with links to

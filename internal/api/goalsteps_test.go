@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -229,5 +230,46 @@ func TestThoughtFallsBackToRulesWhenClaudeFails(t *testing.T) {
 	th := a["thought"].(map[string]any)
 	if th["picked"] != "rules" || th["text"] == "" || a["thought_pending"] != false {
 		t.Fatalf("after a failed run: a rules pick, no retry for this moment: %+v", a)
+	}
+}
+
+func TestUsageHistoryRecordsDaysFromTheLogs(t *testing.T) {
+	s, h := newServer(t)
+	proj := filepath.Join(s.Usage.Root, "-Users-alex-chats")
+	os.MkdirAll(proj, 0o755)
+	now := s.Store.Now()
+	line := func(at time.Time, id string, read int) string {
+		return `{"type":"assistant","timestamp":"` + at.UTC().Format(time.RFC3339) + `","sessionId":"s1","message":{"id":"` + id +
+			`","usage":{"input_tokens":100,"output_tokens":0,"cache_creation_input_tokens":0,"cache_read_input_tokens":` + strconv.Itoa(read) + `}}}`
+	}
+	os.WriteFile(filepath.Join(proj, "s1.jsonl"), []byte(strings.Join([]string{
+		line(now.AddDate(0, 0, -3), "a", 900), line(now.Add(-time.Minute), "b", 0),
+	}, "\n")), 0o644)
+	var got struct {
+		Unit   string `json:"unit"`
+		Total  string `json:"total"`
+		Avg    string `json:"avg"`
+		Points []struct {
+			Label   string `json:"label"`
+			Total   int64  `json:"total"`
+			Lean    int64  `json:"lean"`
+			Partial bool   `json:"partial"`
+		} `json:"points"`
+	}
+	if code := do(t, h, "GET", "/api/usage/history", "", &got); code != 200 {
+		t.Fatalf("status %d", code)
+	}
+	if got.Unit != "Day" || len(got.Points) != 4 || got.Points[0].Total != 1000 || got.Points[0].Lean != 100 || !got.Points[3].Partial || got.Points[3].Total != 100 {
+		t.Fatalf("history: %+v", got)
+	}
+	// The logs go away; the saved days stay.
+	os.Remove(filepath.Join(proj, "s1.jsonl"))
+	do(t, h, "GET", "/api/usage/history?view=week", "", &got)
+	var sum int64
+	for _, p := range got.Points {
+		sum += p.Total
+	}
+	if got.Unit != "Week" || sum != 1100 {
+		t.Errorf("after the logs are deleted: %+v", got)
 	}
 }

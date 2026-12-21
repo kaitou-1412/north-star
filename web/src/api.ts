@@ -166,6 +166,11 @@ export type Pill = {
   tone: 'ok' | 'low' | 'out'; text: string; aria: string; stale: boolean; age_text: string; session_reset: string; week_reset: string
 }
 
+export type HistoryPoint = { label: string; tick: string; total: number; lean: number; partial: boolean }
+export type UsageHistory = {
+  view: 'day' | 'week' | 'month'; unit: string; range: string; avg_label: string
+  total: string; avg: string; avg_value: number; peak: string; since: string; points: HistoryPoint[] | null
+}
 export type WindowStat = { title: string; percent: number | null; reset_label: string; tokens: string; tokens_note: string }
 
 export type Usage = {
@@ -288,6 +293,7 @@ export const api = {
   unqueue: (id: number) => call('POST', `/inbox/${id}/unqueue`),
   limits: () => call<Pill>('GET', '/limits'),
   usage: () => call<Usage>('GET', '/usage'),
+  usageHistory: (view: string) => call<UsageHistory>('GET', '/usage/history?view=' + encodeURIComponent(view)),
   projects: () => call<Project[]>('GET', '/projects'),
   project: (key: string) => call<Project>('GET', `/projects/${encodeURIComponent(key)}`),
   addProject: (p: Partial<Project>) => call<Project>('POST', '/projects', p),

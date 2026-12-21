@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { api, type WindowStat } from '../api'
 import { Ring, SectionError, Skeleton, useData } from '../ui'
+import UsageHistory from './UsageHistory'
 
 export default function Usage() {
   const { data: u, error, refresh, slow } = useData(api.usage)
@@ -77,6 +78,8 @@ export default function Usage() {
           </div>
         </div>
       </section>
+
+      <UsageHistory />
 
       <section aria-labelledby="src-h" className="stack">
         <div className="section-head">

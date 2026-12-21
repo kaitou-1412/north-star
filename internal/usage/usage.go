@@ -252,8 +252,10 @@ type Inputs struct {
 // FormatTokens renders 2140000 as "2.1M".
 func FormatTokens(n int64) string {
 	switch {
+	case n >= 1_000_000_000:
+		return compact(float64(n)/1e9) + "B"
 	case n >= 1_000_000:
-		return fmt.Sprintf("%.1fM", float64(n)/1e6)
+		return compact(float64(n)/1e6) + "M"
 	case n >= 1_000:
 		return fmt.Sprintf("%.0fK", float64(n)/1e3)
 	}
@@ -564,4 +566,12 @@ func analysis(now time.Time, l *Limits, sessPct, weekPct float64, weekReset, ses
 		}
 	}
 	return head, detail
+}
+
+// compact prints 271, 17.9 or 8: whole from 100 up, else one decimal without a trailing .0.
+func compact(v float64) string {
+	if v >= 99.95 {
+		return fmt.Sprintf("%.0f", v)
+	}
+	return strings.TrimSuffix(fmt.Sprintf("%.1f", v), ".0")
 }

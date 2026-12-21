@@ -256,3 +256,17 @@ func targetValue(t *testing.T, s *Store, key string) float64 {
 	t.Fatalf("no target %q", key)
 	return 0
 }
+
+func TestUsageDaysOnlyGoUp(t *testing.T) {
+	s := newTestStore(t)
+	ctx := context.Background()
+	if err := s.SaveUsageDays(ctx, map[string]DayTokens{"2026-12-01": {100, 60}, "2026-12-02": {50, 5}}); err != nil {
+		t.Fatal(err)
+	}
+	// Later the logs for 1 Dec are partly gone: the smaller total is ignored; 2 Dec grew.
+	s.SaveUsageDays(ctx, map[string]DayTokens{"2026-12-01": {40, 1}, "2026-12-02": {80, 9}})
+	d, err := s.UsageDays(ctx)
+	if err != nil || d["2026-12-01"] != (DayTokens{100, 60}) || d["2026-12-02"] != (DayTokens{80, 9}) {
+		t.Fatalf("%+v %v", d, err)
+	}
+}
