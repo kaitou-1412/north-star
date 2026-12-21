@@ -2,12 +2,15 @@
 
 A personal, local-only dashboard that answers one question every morning: **what should I do next?**
 
-- **Home**: a one-line briefing, the single *Next up* task, today's plan and this week's targets.
+- **Home**: a one-line briefing, the single *Next up* task, today's plan and this week's targets. Every task names the goal it moves; when the plan is done, Next up and *Keep going* offer ranked next steps from the backlog (follow-ups due, blank prep answers, rings behind pace, the next project chapter, the AI path), each one click to add. Also how far each goal is, the weather with one tip, and a short thought for the time of day.
 - **Tell Claude**: type what's going on ("low energy today", "the interview moved to Tuesday"). Claude Code reads your plan, pipeline and memory, then *proposes* changes. Nothing changes until you tick and apply them, and every apply can be undone.
 - **Career**: what needs you today, every application grouped by stage, prep progress, weekly routine.
 - **Career**: goals with honest measures, the actions that move them, an editable pipeline (add, edit, close with a reason, reopen), prep milestones and the weekly routine, which is the one copy Home and Claude read.
 - **Interview prep**: your prep markdown file, read live: due questions, ratings that schedule the next review, deep-dive questions one at a time, a recall timer and a practice checklist.
 - **AI engineering**: a learning path where a course or book counts as done only with a public project or blog post.
+- **Projects**: System and User facing projects, each a folder whose `PLAN.md` holds the progress (`# Phase`, `## Chapter`, and a `Done when` checklist). Ticking a box in the app writes `[x]` to that line, and edits in the file show up in the app; a line changed in the file is never overwritten.
+- **About me**: `context.md`, what Claude reads before planning, edited in the app or the file, in sync both ways.
+- **Interview prep, write-back**: answers that still hold a `**[…]**` placeholder are listed under *Fill in*; what you write replaces that placeholder in your prep file.
 - **Claude usage**: session and weekly limits, tokens used, and an estimate of how much more you can do before the limit resets. The Claude button on every page turns orange at 80% and red at 95%.
 
 Health and Finances are placeholders for later. Light and dark mode follow your Mac, a schedule, or a fixed choice (Appearance menu).

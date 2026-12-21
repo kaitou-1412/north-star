@@ -1,4 +1,5 @@
-import { icons } from '../ui'
+import { api } from '../api'
+import { icons, useData } from '../ui'
 
 const content = {
   health: {
@@ -15,6 +16,9 @@ const content = {
 
 export default function Soon({ area }: { area: keyof typeof content }) {
   const c = content[area]
+  // The unlock is a real counter: a day counts when you finish one Career task.
+  const { data: u } = useData(api.unlock)
+  const days = Math.min(u?.days ?? 0, u?.need ?? 21)
   return (
     <div className="soon-wrap">
       <div className="soon-box">
@@ -24,7 +28,13 @@ export default function Soon({ area }: { area: keyof typeof content }) {
           </span>
           <div className="stack" style={{ gap: 6 }}>
             <h1>{c.title}</h1>
-            <p className="sub">Unlocks after 3 weeks of using Career daily</p>
+            <p className="sub">Unlocks after 21 days of using Career</p>
+            {u && (
+              <div className="unlock" role="img" aria-label={`Day ${days} of ${u.need}`}>
+                <div className="bar"><div style={{ width: `${(days / u.need) * 100}%` }} /></div>
+                <span className="meta">Day {days} of {u.need} · a day counts when you finish one Career task</span>
+              </div>
+            )}
           </div>
           <p>{c.body}</p>
         </div>

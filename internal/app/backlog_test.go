@@ -119,3 +119,12 @@ func mustProject(t *testing.T, s *store.Store, key string) store.Project {
 	}
 	return p
 }
+
+func TestBacklogDoesNotPromoteWhatDoesNotFit(t *testing.T) {
+	steps := []Step{{ID: "a", Kind: "prep", Min: 20}, {ID: "b", Kind: "career", Min: 10}}
+	later := []Step{{ID: "urgent", Kind: "career", Min: 45}, {ID: "chapter", Kind: "project", Min: 120}}
+	got := append(mixTop(steps, 3), later...)
+	if got[2].ID != "urgent" {
+		t.Errorf("third should be the urgent step that doesn't fit, not a mixed-in source: %+v", got)
+	}
+}

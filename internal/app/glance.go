@@ -46,7 +46,11 @@ func Glance(ctx context.Context, s *store.Store, apps []store.Application) []Goa
 			if best >= 0 {
 				furthest = stageNames[best]
 			}
-			row.Measure = fmt.Sprintf("Furthest stage: %s. %s, %d open.", furthest, plural(interviewing, "1 interview in progress", fmt.Sprintf("%d interviews in progress", interviewing)), open)
+			ivs := "1 interview in progress"
+			if interviewing > 1 {
+				ivs = fmt.Sprintf("%d interviews in progress", interviewing)
+			}
+			row.Measure = fmt.Sprintf("Furthest stage: %s. %s, %d applications open.", furthest, ivs, open)
 			if interviewing == 0 {
 				row.Measure = fmt.Sprintf("Furthest stage: %s. %d applications open.", furthest, open)
 			}

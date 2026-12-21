@@ -220,7 +220,8 @@ func Backlog(ctx context.Context, s *store.Store, files *PrepFiles, freeMin int)
 			later = append(later, st)
 		}
 	}
-	return mixTop(append(fits, later...), 3), nil
+	// Mix sources only among steps that fit; the rest follow by urgency.
+	return append(mixTop(fits, 3), later...), nil
 }
 
 // mixTop reorders so the first n come from different sources where possible.

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { api, type Block, type Content, type Entry, type Prep as PrepData, type Seg } from '../api'
+import { api, type Blank, type Block, type Content, type Entry, type Prep as PrepData, type Seg } from '../api'
 import { Chevron, SectionError, Skeleton, Toast, useData, useMediaQuery, useOnline, useToast } from '../ui'
 
 type Unit = {
@@ -78,7 +78,11 @@ function PrepPage({ p, refresh }: { p: PrepData; refresh: () => Promise<void> })
   const cur = units.find((u) => u.id === active) ?? units[0]
   const [openSec, setOpenSec] = useState(cur?.secId ?? '')
   const [query, setQuery] = useState('')
-  const [filter, setFilter] = useState<'all' | 'due'>('all')
+  const [filter, setFilter] = useState<'all' | 'due' | 'fill'>('all')
+  // Answers that still hold a **[…]** blank: your facts are missing. Resume deep-dives first.
+  const blanks = useMemo(() => new Map((p.blanks ?? []).map((b) => [b.id, b])), [p])
+  const fillUnits = useMemo(() => units.filter((u) => blanks.has(u.id)).sort((a, b) => Number(!a.secTitle.startsWith('Resume')) - Number(!b.secTitle.startsWith('Resume'))), [units, blanks])
+  const [todayIds, setTodayIds] = useState<Record<string, boolean>>({})
   const [indexPref, setIndexPref] = useState(() => pref.get('contents', true))
   // The index stacks above the reader when the content is under 804 px
   // (index 300 + gap 24 + reader 480), i.e. a window under 932 px with the
@@ -192,6 +196,7 @@ function PrepPage({ p, refresh }: { p: PrepData; refresh: () => Promise<void> })
               <div className="segmented full" role="group" aria-label="Show">
                 <button type="button" aria-pressed={filter === 'all'} onClick={() => setFilter('all')}>All</button>
                 <button type="button" aria-pressed={filter === 'due'} onClick={() => setFilter('due')}>Due · {dueUnits.length}</button>
+                <button type="button" aria-pressed={filter === 'fill'} onClick={() => setFilter('fill')}>Fill in · {fillUnits.length}</button>
               </div>
             </div>
             <div className="qlist">
@@ -200,6 +205,11 @@ function PrepPage({ p, refresh }: { p: PrepData; refresh: () => Promise<void> })
                   <p className="meta" style={{ margin: 0, padding: '8px 16px 6px' }}>{results.length} {results.length === 1 ? 'result' : 'results'}</p>
                   <div className="qitems">{results.map((u) => <UnitRow key={u.id} u={u} p={p} cur={cur} go={go} flat />)}</div>
                   {results.length === 0 && <p className="meta" style={{ padding: 16, margin: 0, fontSize: 14 }}>No questions match “{query}”.</p>}
+                </>
+              ) : filter === 'fill' ? (
+                <>
+                  <p className="meta" style={{ margin: 0, padding: '8px 16px 6px' }}>{fillUnits.length ? 'Resume deep-dives first: interviewers dig into these' : 'Every answer has your facts'}</p>
+                  <div className="qitems">{fillUnits.map((u) => <UnitRow key={u.id} u={u} p={p} cur={cur} go={go} flat />)}</div>
                 </>
               ) : filter === 'due' ? (
                 <>
@@ -236,6 +246,13 @@ function PrepPage({ p, refresh }: { p: PrepData; refresh: () => Promise<void> })
               <span className="small-label">{crumb}</span>
               {cur.tag && <span className="chip gray">{cur.tag}</span>}
               <span className={'status ' + (review && isRateable ? review.rating : '')}>{statusText}</span>
+              <button type="button" className="link-btn small today-btn" disabled={!online || todayIds[cur.id]} aria-pressed={!!todayIds[cur.id]} onClick={async () => {
+                try {
+                  const r = await api.prepToday(cur.id, cur.title)
+                  setTodayIds({ ...todayIds, [cur.id]: true })
+                  show({ text: `Added “${cur.title}” to today, 20 min.`, undo: async () => { await api.deleteTask(r.task_id); setTodayIds({ ...todayIds, [cur.id]: false }) } })
+                } catch (e) { setErr((e as Error).message) }
+              }}>{todayIds[cur.id] ? 'In today' : 'Add to today'}</button>
             </div>
             <h2 id="q-title">{cur.title}</h2>
             {cur.kind === 'sub' && (
@@ -248,6 +265,8 @@ function PrepPage({ p, refresh }: { p: PrepData; refresh: () => Promise<void> })
               </div>
             )}
           </div>
+
+          {blanks.has(cur.id) && <FillBox key={cur.id} blank={blanks.get(cur.id)!} online={online} onSaved={async (t) => { show({ text: t }); await refresh() }} />}
 
           {!shown ? (
             <Cover key={cur.id} reveal={() => setRevealed({ ...revealed, [cur.id]: true })} />
@@ -302,6 +321,47 @@ function dotClass(u: Unit, p: PrepData) {
   return 'dot' + (r ? ' ' + r.rating : '')
 }
 
+// Needs your answer: write each blank once, in your words; it goes into the prep file in place of the blank.
+function FillBox({ blank, online, onSaved }: { blank: Blank; online: boolean; onSaved: (text: string) => Promise<void> }) {
+  const [vals, setVals] = useState<string[]>(blank.placeholders.map(() => ''))
+  const [busy, setBusy] = useState(false)
+  const [err, setErr] = useState('')
+  const save = async () => {
+    setBusy(true)
+    setErr('')
+    try {
+      for (let i = 0; i < blank.placeholders.length; i++) {
+        if (vals[i].trim()) await api.prepFill(blank.id, blank.placeholders[i], vals[i])
+      }
+      await onSaved('Saved to the prep file.')
+    } catch (e) {
+      setErr((e as Error).message)
+    } finally {
+      setBusy(false)
+    }
+  }
+  return (
+    <section aria-labelledby="fill-h" className="fillbox">
+      <div className="stack" style={{ gap: 4 }}>
+        <h3 id="fill-h">Needs your answer</h3>
+        <p>This answer has {blank.placeholders.length === 1 ? 'a blank' : `${blank.placeholders.length} blanks`} only you can fill. Write it once, with the real numbers; it goes into the prep file in place of the blank.</p>
+      </div>
+      {blank.placeholders.map((ph, i) => (
+        <label key={i} className="stack" style={{ gap: 6 }}>
+          <span className="fill-label">{ph.replace(/^\[|\]$/g, '')}</span>
+          <textarea className="field" rows={3} id={`fill-${i}`} placeholder="In your words, with the real numbers" value={vals[i]}
+            onChange={(e) => setVals(vals.map((v, j) => (j === i ? e.target.value : v)))} />
+        </label>
+      ))}
+      {err && <p className="hint error" role="alert" style={{ padding: 0 }}>{err}</p>}
+      <div className="btn-row">
+        <button type="button" className="pill primary small" disabled={busy || !online || vals.every((v) => !v.trim())} onClick={save}>Save to the prep file</button>
+        <span className="fill-note">Replaces the blank in your prep file; edits in the file show up here.</span>
+      </div>
+    </section>
+  )
+}
+
 function UnitRow({ u, p, cur, go, flat, showDue }: { u: Unit; p: PrepData; cur: Unit; go: (id: string) => void; flat?: boolean; showDue?: boolean }) {
   if (!u) return null
   const r = p.reviews[u.id]
@@ -310,6 +370,7 @@ function UnitRow({ u, p, cur, go, flat, showDue }: { u: Unit; p: PrepData; cur: 
     <button type="button" className={'qitem' + (flat ? ' flat' : '')} aria-current={on ? 'true' : 'false'} onClick={() => go(u.id)}>
       <span className={dotClass(u, p)} role="img" aria-label={!rateable(u) ? 'Note' : r ? ratingName[r.rating] : 'Not practised'} />
       <span className="t">{u.title}{flat && <small>{u.kind === 'sub' ? u.entry.title : u.secTitle}</small>}</span>
+      {!r?.due && p.blanks?.some((b) => b.id === u.id) && <span className="meta2 fill">Fill in</span>}
       {r?.due && <span className="meta2 due">{showDue ? (r.due_on < p.today ? 'since ' + new Date(r.due_on + 'T00:00:00').toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }) : 'today') : 'Due'}</span>}
     </button>
   )

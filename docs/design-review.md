@@ -204,3 +204,60 @@ Done: every finding (steps 1 to 5 and all items outside the order).
   distributed key-value store not built), so the goal's next action is that project.
 - Open questions for Ruban: the one-line goal for the AI path, which Udacity courses, the
   proof project for each course, and the target date for the offer goal.
+
+## Round 2: every step moves a goal (2026-12-21)
+
+Principle from Ruban: each completed task is one step closer to an end goal, and North Star's job
+is to get him there as fast as possible. So every page answers three questions: what is the next
+step here, which goal does it move, and can it go into today with one click. Pages that hold
+next steps are backlog sources for Home; nothing should end on "done" while time is free.
+
+### Home [Redesigned on the canvas 2026-12-21]
+1. The plan ending showed "All done, rest is part of the plan" with hours still free.
+   *Fix:* Next up offers the backlog's top pick (Add to today / Something else); "Keep going"
+   under Today lists the next ones, ranked: due soon and live interviews, then the offer before
+   longer goals, then the ring furthest behind; one per source in the top 3; only what fits.
+2. Tasks didn't say what they move. *Fix:* each task and pick names its goal and the step
+   ("Senior offer · Design answers out loud +2").
+3. Goals sat above Next up. *Fix:* Next up first, "How far you are" beside it on the first screen.
+
+### Career [Designed on the canvas 2026-12-21]
+1. Needs you can only be marked done. Add "Add to today", so a follow-up becomes a timed task.
+2. The goal cards list what moves them but not the next step for each row; give each row its
+   backlog step and an Add.
+3. Prep milestones repeat what Interview prep and Projects now own; keep one summary line per
+   source with a link, so each number has one home.
+4. Pipeline rows don't show staleness: flag "no reply in 7+ days" so follow-ups get pulled.
+
+### Interview prep [Designed on the canvas 2026-12-21]
+1. Answers that still hold a [Your real answer] placeholder look like normal answers. Mark them
+   "Needs your answer", add a Blank filter, and feed them to the backlog first (the 99.9% uptime
+   answer is the live example).
+2. No way to turn practice into a task: "Add 2 from this section to today", weakest section first.
+
+### AI engineering [Designed on the canvas 2026-12-21]
+1. "Start" changes a status but schedules nothing: add the next step (a week of the course, a
+   chapter of the book) to the backlog, with "Add to today".
+2. When an item reaches Proof needed, create its proof project on the Projects page (System or
+   User facing) and link both ways, as DDIA and the key-value store now do.
+
+### Projects [Designed on the canvas 2026-12-21]
+1. The next chapter has no time estimate or Add. Default 2 h per chapter until the plan says
+   otherwise, and "Add to today".
+2. Once a repo exists, show last activity from git and flag a project with no commit in 7 days.
+
+### Health and Finances [Designed on the canvas 2026-12-21]
+1. "Unlocks after 3 weeks of using Career daily" has no counter. Show "Day N of 21".
+
+### About me [New page, designed on the canvas 2026-12-21]
+1. context.md was imported once and then edited only in the app, so the file and the database copy
+   drifted. *Fix:* an About me page (sidebar, after Finances) edits the file itself, in sync both
+   ways: In sync, Unsaved edits, and Changed in the file (Reload from the file, or Keep mine).
+   Markdown files stay the only record: PLAN.md checkboxes, prep answers, context.md.
+
+### Usage
+No change: it already answers how much more you can do, and nothing on it is a next step.
+
+Interview prep detail: 52 answers in interview-prep-qa.md still hold a **[...]** placeholder (the
+design's sample data matches 50 of them). Career's Prep milestones stay as a summary with links to
+the pages that own each number.

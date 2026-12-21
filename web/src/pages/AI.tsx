@@ -1,11 +1,14 @@
 import { useState } from 'react'
 import { api, type LearningItem, type LearningState } from '../api'
-import { SectionError, Skeleton, Toast, shortDate, useData, useOnline, useToast } from '../ui'
+import { Link, SectionError, Skeleton, Toast, shortDate, useData, useOnline, useToast } from '../ui'
 
 const COL: Record<string, string> = { done: 'var(--good)', proof: 'var(--warn)', learning: 'var(--accent)', planned: 'var(--fill-strong)' }
 
 export default function AI() {
   const { data, error, refresh, slow } = useData(api.ai)
+  const projects = useData(api.projects)
+  // Each item at Proof needed has a project in Projects, linked both ways.
+  const projectOf = (key: string) => projects.data?.find((p) => p.proof_for === key)
   const online = useOnline()
   const { toast, show } = useToast()
   const [proofFor, setProofFor] = useState<string | null>(null)
@@ -71,7 +74,7 @@ export default function AI() {
               {upNext?.key === it.key && <span className="chip blue">Up next</span>}
             </div>
             <span className="by">{it.authors}</span>
-            <span className="proof"><b>Proof:</b> {it.project}</span>
+            <span className="proof"><b>Proof:</b> {it.project}{projectOf(it.key) && <> · <Link href={`/projects/${encodeURIComponent(projectOf(it.key)!.key)}`}>Open project</Link></>}</span>
             <span className="det">{it.details}</span>
           </div>
           <div className="ai-side">
@@ -82,6 +85,19 @@ export default function AI() {
               onClick={() => setState(it, { status: 'proof', finished_at: '', proof_url: '', proof_kind: '' }, `${it.title} moved to Proof needed.`)}>{it.kind === 'book' ? 'Finished reading' : 'Finished course'}</button>}
             {it.status === 'proof' && proofFor !== it.key && <button type="button" className="pill primary small" disabled={disabled}
               onClick={() => { setProofFor(it.key); setUrl(''); setKind('project') }}>Add proof</button>}
+            {it.status === 'learning' && <button type="button" className="link-btn small" disabled={disabled} onClick={async () => {
+              try {
+                const r = await api.learningToday(it.key)
+                show({ text: `Added a ${it.kind === 'book' ? 'reading' : 'course'} session of ${it.title} to today, 1 h.`, undo: () => api.deleteTask(r.task_id) })
+              } catch (e) { setErr((e as Error).message) }
+            }}>Add a session to today</button>}
+            {it.status === 'proof' && !projectOf(it.key) && <button type="button" className="link-btn small" disabled={disabled} onClick={async () => {
+              try {
+                const p = await api.learningProject(it.key)
+                await projects.refresh()
+                show({ text: `Created “${p.name}” in Projects, linked to ${it.title}.` })
+              } catch (e) { setErr((e as Error).message) }
+            }}>Create its project</button>}
             {it.status === 'done' && <a href={it.proof_url} target="_blank" rel="noopener noreferrer" style={{ minHeight: 40, display: 'inline-flex', alignItems: 'center', fontSize: 14, fontWeight: 500, textDecoration: 'none' }}>View {it.proof_kind === 'blog' ? 'blog post' : 'project'}</a>}
           </div>
         </div>
@@ -128,7 +144,13 @@ export default function AI() {
           style={{ gridTemplateColumns: `repeat(${Math.max(1, items.length)}, minmax(0, 1fr))` }}>
           {segments.map((s, i) => <span key={i} className={s} style={{ height: 8, borderRadius: 4 }} />)}
         </div>
-        <div className="next-line"><span className="small-label">Next</span><span className="text">{next}</span></div>
+        {(() => {
+          const proofItem = items.find((i) => i.status === 'proof')
+          const proj = proofItem ? projectOf(proofItem.key) : undefined
+          return proj
+            ? <Link href={`/projects/${encodeURIComponent(proj.key)}`} className="next-line"><span className="small-label">Next</span><span className="text">{next}</span></Link>
+            : <div className="next-line"><span className="small-label">Next</span><span className="text">{next}</span></div>
+        })()}
         <p className="meta" style={{ margin: 0, lineHeight: 1.5 }}>Done means shown. Finishing the last lesson or chapter moves an item to Proof needed; it counts only when its project or blog post is public.</p>
       </section>
 

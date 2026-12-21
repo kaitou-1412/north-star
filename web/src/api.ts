@@ -12,7 +12,34 @@ export type Task = {
   skipped_at?: string
   is_next: boolean
   est: string
+  goal: string
+  moves: string
+  source?: string
+  metric_key?: string
+  metric_amount?: number
 }
+
+// A next step from the backlog: moves a goal, ready to add to today.
+export type Step = { id: string; title: string; area: string; goal: string; moves: string; why: string; min: number; est: string; kind: string; metric_key?: string; metric_amount?: number }
+export type GoalGlance = { key: string; title: string; when: string; segs: string[]; measure: string; href: string }
+export type Check = { line: number; text: string; done: boolean }
+export type Chapter = { n: number; title: string; checks: Check[] }
+export type Project = {
+  key: string; name: string; category: 'system' | 'user'; pitch: string; stack: string; folder: string; plan_file: string; proof_for: string; goal_key: string
+  plan_path: string; has_plan: boolean; plan_error?: string; hash: string
+  progress: { chapters: number; chapters_done: number; checks: number; checks_done: number }
+  phases: { name: string; title: string; total: number; done: number }[]
+  now_phase: string; now: Chapter | null; upcoming: Chapter[]; last_commit: string
+  status: 'No plan yet' | 'Not started' | 'In progress' | 'Done'; proof_title: string
+  links: { kind: string; text: string; href: string }[]
+}
+export type Blank = { id: string; title: string; section: string; placeholders: string[] }
+export type Ambient = {
+  thought: { label: string; text: string; by: string }
+  weather: { temp: number; hi: number; lo: number; city: string; sky: string; icon: 'sun' | 'moon' | 'cloud' | 'rain'; tip: string } | null
+  needs_location: boolean
+}
+export type ContextDoc = { body: string; hash: string; path: string; exists: boolean; saved_at?: string }
 
 export type Target = { key: string; label: string; goal: number; value: number; days: number }
 export type TargetPace = Target & { expected: number; pace: string; pace_tone: 'good' | 'warn' | 'muted'; unit: string }
@@ -57,6 +84,9 @@ export type Home = {
   over: boolean
   next_too_long: boolean
   day_name: string
+  spare_min: number
+  goals: GoalGlance[]
+  backlog: Step[]
 }
 
 export type Application = {
@@ -75,7 +105,7 @@ export type Application = {
 
 export type Milestone = {
   id: number; label: string; value: number; total: number; note: string
-  kind: 'manual' | 'fixed' | 'prep'; source: string; unit: string; source_text: string; can_add: boolean
+  kind: 'manual' | 'fixed' | 'prep' | 'project'; source: string; unit: string; source_text: string; can_add: boolean; href?: string; link_label?: string
 }
 export type RoutineItem = { days: number; when: string; what: string }
 export type Budget = { weekday: number; saturday: number; sunday: number }
@@ -119,6 +149,7 @@ export type Prep = {
   practice: Record<string, Record<string, boolean>>
   today: string
   rateable: number
+  blanks?: Blank[]
   due_count: number
   confident: number
 }
@@ -257,4 +288,21 @@ export const api = {
   unqueue: (id: number) => call('POST', `/inbox/${id}/unqueue`),
   limits: () => call<Pill>('GET', '/limits'),
   usage: () => call<Usage>('GET', '/usage'),
+  projects: () => call<Project[]>('GET', '/projects'),
+  project: (key: string) => call<Project>('GET', `/projects/${encodeURIComponent(key)}`),
+  addProject: (p: Partial<Project>) => call<Project>('POST', '/projects', p),
+  check: (key: string, c: Check, done: boolean) => call<Project>('POST', `/projects/${encodeURIComponent(key)}/check`, { line: c.line, text: c.text, done }),
+  projectToday: (key: string) => call<{ task_id: number }>('POST', `/projects/${encodeURIComponent(key)}/today`),
+  pull: (id: string) => call<{ task_id: number }>('POST', '/backlog/pull', { id }),
+  deleteTask: (id: number) => call('DELETE', `/tasks/${id}`),
+  applicationToday: (id: number) => call<{ task_id: number }>('POST', `/applications/${id}/today`),
+  prepToday: (entry_id: string, title: string) => call<{ task_id: number }>('POST', '/prep/today', { entry_id, title }),
+  prepFill: (entry_id: string, placeholder: string, text: string) => call('POST', '/prep/fill', { entry_id, placeholder, text }),
+  learningToday: (key: string) => call<{ task_id: number }>('POST', `/learning/${encodeURIComponent(key)}/today`),
+  learningProject: (key: string) => call<Project>('POST', `/learning/${encodeURIComponent(key)}/project`),
+  unlock: () => call<{ days: number; need: number }>('GET', '/unlock'),
+  ambient: () => call<Ambient>('GET', '/ambient'),
+  setLocation: (lat: number, lon: number, city?: string) => call('POST', '/weather/location', { lat, lon, city }),
+  getContext: () => call<ContextDoc>('GET', '/context'),
+  putContext: (body: string, base_hash: string, force = false) => call<{ hash: string; saved_at: string }>('PUT', '/context', { body, base_hash, force }),
 }

@@ -23,6 +23,7 @@ export default function Career() {
   const [err, setErr] = useState('')
   const [sheet, setSheet] = useState<Sheet>(null)
   const [closedOpen, setClosedOpen] = useState(false)
+  const [inToday, setInToday] = useState<Record<number, boolean>>({})
   const { toast, show } = useToast()
   const online = useOnline()
 
@@ -103,6 +104,13 @@ export default function Career() {
                 <span className="need-body">
                   <span className="need-text"><strong>{n.company}</strong><span>{n.next_action}</span></span>
                   <span className={'chip ' + (dueChip[n.due] ?? 'gray')}>{n.due}</span>
+                  <button type="button" className="link-btn small" disabled={disabled || inToday[n.id]} aria-pressed={!!inToday[n.id]} onClick={async () => {
+                    try {
+                      const r = await api.applicationToday(n.id)
+                      setInToday({ ...inToday, [n.id]: true })
+                      show({ where: 'needs', text: `Added “${n.company}: ${n.next_action}” to today.`, undo: async () => { await api.deleteTask(r.task_id); setInToday({ ...inToday, [n.id]: false }) } })
+                    } catch (e) { setErr((e as Error).message) }
+                  }}>{inToday[n.id] ? 'In today' : 'Add to today'}</button>
                   <button className="pill secondary small" disabled={disabled} onClick={() => {
                     const before: Application = { ...n }
                     act(() => api.completeNext(n.id), { where: 'needs', text: `Marked the ${n.company} follow-up done.`, undo: restore(before) })
@@ -154,6 +162,7 @@ export default function Career() {
                       onClick={() => act(() => api.addMilestone(m.id, 1), { where: 'prep', text: `Logged 1 ${m.unit || 'step'}. ${m.label}: ${fmtN(m.value + 1)} of ${fmtN(m.total)}.`, undo: () => api.addMilestone(m.id, -1).then(refresh) })}>+</button>
                   )}
                   {m.kind === 'prep' && <Link href="/prep" className="link-btn small" style={{ textDecoration: 'none', display: 'inline-flex', alignItems: 'center' }}>Practise</Link>}
+                  {m.kind === 'project' && m.href && <Link href={m.href} className="link-btn small" style={{ textDecoration: 'none', display: 'inline-flex', alignItems: 'center' }}>{m.link_label || 'Open project'}</Link>}
                 </div>
               )
             })}
@@ -166,6 +175,10 @@ export default function Career() {
     </div>
   )
 }
+
+// A reply that hasn't come in 7+ days is a follow-up waiting to happen: say so where it shows.
+const daysSince = (d: string) => Math.floor((Date.now() - new Date(d + 'T00:00:00').getTime()) / 86_400_000)
+const stale = (a: Application) => !a.closed_at && !!a.last_touch && a.stage !== 'drafted' && daysSince(a.last_touch) >= 7
 
 const fmtN = (n: number) => (Number.isInteger(n) ? String(n) : n.toFixed(1))
 
@@ -235,7 +248,7 @@ function Group({ title, rows, lastCol, onOpen, muted, collapsible, open = true, 
                 <button key={a.id} type="button" className="row-grid prow" onClick={() => onOpen(a)} aria-label={`Edit ${a.company}: ${a.role || 'no role'}, ${next}`}>
                   <span className="company" style={{ color: muted ? 'var(--muted)' : undefined }}>{a.company}</span>
                   <span className="ink2">{a.role || <span className="muted">No role yet</span>}</span>
-                  <span className="muted" data-label="Last touch">{a.last_touch ? shortDate(a.last_touch) : 'Unknown'}</span>
+                  <span className={stale(a) ? 'warn-text' : 'muted'} data-label="Last touch">{a.last_touch ? shortDate(a.last_touch) : 'Unknown'}{stale(a) ? ` · ${daysSince(a.last_touch)} days, no reply` : ''}</span>
                   <span className={a.next_action || a.closed_at ? 'ink2' : 'muted'} data-label={lastCol}>{next}</span>
                   <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="var(--unchecked)" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6" /></svg>
                 </button>

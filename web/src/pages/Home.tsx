@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { api, type Home as HomeData, type InboxItem, type TargetPace } from '../api'
+import { api, type Ambient, type GoalGlance, type Home as HomeData, type InboxItem, type Step, type TargetPace } from '../api'
 import { CopyButton, Link, Ring, SectionError, Skeleton, Toast, WarnIcon, fmtMin, useData, useOnline, useToast, type ToastState } from '../ui'
 
 const targetColors = [
@@ -11,6 +11,9 @@ const targetColors = [
 
 export default function Home() {
   const { data: h, error, refresh, slow } = useData(api.home)
+  const amb = useData(api.ambient)
+  const [pick, setPick] = useState(0)
+  const [showAll, setShowAll] = useState(false)
   const [busy, setBusy] = useState(false)
   const [actionError, setActionError] = useState('')
   const { toast, show } = useToast()
@@ -36,17 +39,53 @@ export default function Home() {
     return <div className="page">{slow && <Skeleton blocks={3} />}</div>
   }
   const disabled = busy || !online
+  // Pull a backlog step into today; Undo takes the task off again.
+  const pull = async (st: Step) => {
+    setBusy(true)
+    setActionError('')
+    try {
+      const r = await api.pull(st.id)
+      setPick(0)
+      show({ where: 'home', text: `Added “${st.title}” to today.`, undo: async () => { try { await api.deleteTask(r.task_id) } catch (e) { setErrOf(e) } await refresh() } })
+      await refresh()
+    } catch (e) {
+      setErrOf(e)
+      await refresh()
+    } finally {
+      setBusy(false)
+    }
+  }
+  // When the plan is done, Next up offers a backlog pick; the list below leaves it out.
+  const planDone = h.total > 0 && !h.next
+  const offered = planDone && h.backlog.length ? h.backlog[pick % h.backlog.length] : null
+  const listed = h.backlog.filter((b) => b !== offered)
+  const shown = showAll ? listed : listed.slice(0, 3)
 
   return (
     <div className="page">
-      <header className="stack" style={{ gap: 6 }}>
-        <p className="eyebrow">{h.date_label}</p>
-        <h1 className="title">{h.greeting}</h1>
-        <p className="lede">{h.summary}</p>
+      <header className="stack" style={{ gap: 20 }}>
+        <div className="home-head">
+          <div className="stack" style={{ gap: 6, flex: '999 1 420px', minWidth: 0 }}>
+            <p className="eyebrow">{h.date_label}</p>
+            <h1 className="title">{h.greeting}</h1>
+            <p className="lede">{h.summary}</p>
+          </div>
+          {amb.data && <WeatherCard a={amb.data} onSet={amb.refresh} />}
+        </div>
+        {amb.data && (
+          <figure className="thought">
+            <figcaption className="small-label">{amb.data.thought.label}</figcaption>
+            <blockquote>“{amb.data.thought.text}”</blockquote>
+            <span className="meta">{amb.data.thought.by}</span>
+          </figure>
+        )}
       </header>
 
       <div className="stack">
-        <NextUp h={h} disabled={disabled} act={act} refresh={refresh} />
+        <div className="next-row">
+          <NextUp h={h} disabled={disabled} act={act} refresh={refresh} offered={offered} onPull={pull} onOther={() => setPick(pick + 1)} />
+          <GoalsCard goals={h.goals} />
+        </div>
         <Toast toast={toast} onDone={() => show(null)} where="home" />
         <TellClaude initial={h.inbox} onChanged={refresh} online={online} targets={h.targets} />
         {actionError && <p className="hint error" role="alert">{actionError}</p>}
@@ -71,8 +110,9 @@ export default function Home() {
                   <span className="task-body">
                     <span className="task-text">
                       <span className="task-title">{t.title}</span>
-                      <span className="meta">{t.area}</span>
+                      <span className="meta">{t.goal} · {t.moves}</span>
                     </span>
+                    {t.source && !t.done && <span className="chip gray">From backlog</span>}
                     {t.is_next && <span className="chip blue">Now</span>}
                     <span className="task-est">{t.est}</span>
                   </span>
@@ -80,6 +120,34 @@ export default function Home() {
               ))
             )}
           </div>
+          {listed.length > 0 && (
+            <>
+              <div className="section-head" style={{ paddingTop: 12 }}>
+                <h3 id="keep-h" className="section" style={{ fontSize: 17 }}>Keep going</h3>
+                <span className="meta">{h.next ? 'If you finish early' : 'Your plan is done'} · {h.spare_min ? fmtMin(h.spare_min) + ' free' : 'no time left'}</span>
+              </div>
+              <div className="card list" role="list" aria-labelledby="keep-h">
+                {shown.map((b) => (
+                  <div key={b.id} role="listitem" className="step">
+                    <span className="step-body">
+                      <span className="task-text">
+                        <span className="task-title">{b.title}</span>
+                        <span className="meta">{b.goal} · {b.why}</span>
+                      </span>
+                      <span className="task-est">{b.est}</span>
+                      <button type="button" className="pill secondary tiny" disabled={disabled} aria-label={`Add “${b.title}” to today`} onClick={() => pull(b)}>Add</button>
+                    </span>
+                  </div>
+                ))}
+                {listed.length > 3 && (
+                  <button type="button" className="link-btn small" style={{ alignSelf: 'flex-start', margin: '2px 8px 4px' }} aria-expanded={showAll} onClick={() => setShowAll(!showAll)}>
+                    {showAll ? 'Show fewer' : `Show all ${listed.length}`}
+                  </button>
+                )}
+              </div>
+              <p className="meta" style={{ margin: 0, padding: '0 4px', lineHeight: 1.5 }}>Ranked by how soon each moves a goal: due dates and live interviews first, then the offer before longer goals, then whatever is furthest behind this week. Short steps lead when little time is left.</p>
+            </>
+          )}
         </section>
 
         <section aria-labelledby="week-h" className="stack" style={{ flex: '2 1 340px' }}>
@@ -149,16 +217,21 @@ function TodayHead({ h, disabled, act }: { h: HomeData; disabled: boolean; act: 
   )
 }
 
-function NextUp({ h, disabled, act, refresh }: { h: HomeData; disabled: boolean; act: (fn: () => Promise<unknown>, t?: ToastState) => void; refresh: () => Promise<void> }) {
+function NextUp({ h, disabled, act, refresh, offered, onPull, onOther }: {
+  h: HomeData; disabled: boolean; act: (fn: () => Promise<unknown>, t?: ToastState) => void; refresh: () => Promise<void>
+  offered: Step | null; onPull: (s: Step) => void; onOther: () => void
+}) {
   const next = h.next
+  const extra = h.tasks.filter((t) => t.source && t.done).length
   return (
     <section aria-labelledby="next-h" className="card next">
       <div className="next-body">
-        <h2 id="next-h" className="small-label">Next up</h2>
+        <h2 id="next-h" className="small-label">{next ? (next.source ? 'Next up · from your backlog' : 'Next up') : offered ? 'Plan done · next from your backlog' : 'Next up'}</h2>
         {next ? (
           <>
             <p className="next-title">{next.title}</p>
             <p className="next-meta">{[next.est, next.why || next.area].filter(Boolean).join(' · ')}</p>
+            <p className="moves"><span className="chip blue">{next.goal}</span>{next.moves}</p>
             {h.next_too_long && <p className="warn-text" style={{ margin: 0, fontSize: 14 }}>Longer than the time you have left today.</p>}
             <div className="btn-row" style={{ marginTop: 12 }}>
               <button className="pill primary" disabled={disabled} onClick={() => act(() => api.setDone(next.id, true),
@@ -172,10 +245,20 @@ function NextUp({ h, disabled, act, refresh }: { h: HomeData; disabled: boolean;
               }}>Not now</button>
             </div>
           </>
+        ) : offered ? (
+          <>
+            <p className="next-title">{offered.title}</p>
+            <p className="next-meta">{offered.est} · {offered.why}</p>
+            <p className="moves"><span className="chip blue">{offered.goal}</span>{offered.moves}</p>
+            <div className="btn-row" style={{ marginTop: 12 }}>
+              <button className="pill primary" disabled={disabled} onClick={() => onPull(offered)}>Add to today</button>
+              {h.backlog.length > 1 && <button className="pill secondary" disabled={disabled} onClick={onOther}>Something else</button>}
+            </div>
+          </>
         ) : h.total > 0 ? (
           <>
-            <p className="next-title">All done for today.</p>
-            <p className="next-meta">Rest is part of the plan.</p>
+            <p className="next-title">Your plan and backlog are done.</p>
+            <p className="next-meta">Add a project or a goal to keep going.</p>
           </>
         ) : (
           <>
@@ -184,10 +267,73 @@ function NextUp({ h, disabled, act, refresh }: { h: HomeData; disabled: boolean;
           </>
         )}
       </div>
-      <div className="ring-wrap" role="img" aria-label={`${h.done_count} of ${h.total} done today`}>
+      <div className="ring-wrap" role="img" aria-label={`${h.done_count} of ${h.total} done today${extra ? `, ${extra} from the backlog` : ''}`}>
         <Ring pct={h.total ? h.done_count / h.total : 0} size={104} stroke={11} />
-        <div className="ring-label"><strong>{h.done_count}/{h.total}</strong><span>done</span></div>
+        <div className="ring-label"><strong>{h.done_count}/{h.total}</strong><span>{extra ? `+${extra} extra` : 'done'}</span></div>
       </div>
+    </section>
+  )
+}
+
+const WX: Record<string, string> = {
+  sun: 'M12 7.5a4.5 4.5 0 1 1 0 9 4.5 4.5 0 0 1 0-9zM12 2.5v2M12 19.5v2M4.6 4.6l1.4 1.4M18 18l1.4 1.4M2.5 12h2M19.5 12h2M4.6 19.4L6 18M18 6l1.4-1.4',
+  moon: 'M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z',
+  rain: 'M7 16a4.5 4.5 0 0 1-.4-9 6 6 0 0 1 11.4 1.6A3.7 3.7 0 0 1 17.5 16zM9 19l-1 2M13 19l-1 2M17 19l-1 2',
+  cloud: 'M7 18a4.5 4.5 0 0 1-.4-9 6 6 0 0 1 11.4 1.6A3.7 3.7 0 0 1 17.5 18z',
+}
+
+// Weather: one tip for the day. Location is asked once; only ~1 km rounded coordinates leave the Mac.
+function WeatherCard({ a, onSet }: { a: Ambient; onSet: () => Promise<void> }) {
+  const [msg, setMsg] = useState('')
+  if (a.weather) {
+    const w = a.weather
+    return (
+      <section aria-label="Weather" className="card wx">
+        <div className="wx-top">
+          <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke={w.icon === 'sun' ? 'var(--warn)' : 'var(--accent)'} strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={WX[w.icon]} /></svg>
+          <div className="stack" style={{ gap: 2, minWidth: 0 }}>
+            <span className="wx-temp">{Math.round(w.temp)}°</span>
+            <span className="meta">{w.city} · {w.sky}</span>
+            <span className="meta">H {Math.round(w.hi)}° · L {Math.round(w.lo)}°</span>
+          </div>
+        </div>
+        <p className="wx-tip">{w.tip}</p>
+      </section>
+    )
+  }
+  if (!a.needs_location) return null
+  const locate = () => {
+    if (!navigator.geolocation) { setMsg('This browser can’t share a location.'); return }
+    navigator.geolocation.getCurrentPosition(
+      async (pos) => { await api.setLocation(pos.coords.latitude, pos.coords.longitude).catch((e: Error) => setMsg(e.message)); await onSet() },
+      () => setMsg('Location wasn’t shared. You can allow it for this page in the browser.'),
+      { maximumAge: 3600_000, timeout: 10_000 })
+  }
+  return (
+    <section aria-label="Weather" className="card wx">
+      <p className="wx-tip" style={{ margin: 0 }}>Weather and a tip for the day, from your location rounded to about 1 km.</p>
+      <button type="button" className="pill secondary small" style={{ alignSelf: 'flex-start' }} onClick={locate}>Use my location</button>
+      {msg && <p className="meta" style={{ margin: 0 }}>{msg}</p>}
+    </section>
+  )
+}
+
+// How far you are: one row per goal, recomputed on every load.
+function GoalsCard({ goals }: { goals: GoalGlance[] }) {
+  const tone: Record<string, string> = { on: 'var(--accent)', done: 'var(--good)', proof: 'var(--warn)', learning: 'var(--accent)', off: 'var(--fill-strong)', planned: 'var(--fill-strong)' }
+  return (
+    <section aria-labelledby="goals-h" className="card goals-card">
+      <div className="section-head" style={{ padding: 0 }}>
+        <h2 id="goals-h" className="small-label">How far you are</h2>
+        <Link href="/career" style={{ fontSize: 13, fontWeight: 500, textDecoration: 'none' }}>All goals</Link>
+      </div>
+      {goals.map((g) => (
+        <Link key={g.key} href={g.href} className="goal-row">
+          <span className="goal-row-head"><strong>{g.title}</strong><span className="meta">{g.when}</span></span>
+          <span className="segs" role="img" aria-label={g.measure}>{g.segs.map((sg, i) => <i key={i} style={{ background: tone[sg] ?? 'var(--fill-strong)' }} />)}</span>
+          <span className="goal-measure">{g.measure}</span>
+        </Link>
+      ))}
     </section>
   )
 }
