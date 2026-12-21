@@ -30,6 +30,9 @@ type RoutineTask struct {
 	EstMin       int     `json:"est_min"`
 	MetricKey    string  `json:"metric_key"`
 	MetricAmount float64 `json:"metric_amount"`
+	Starts       string  `json:"starts,omitempty"`      // YYYY-MM-DD: first day it runs, and the anchor for every_weeks
+	Ends         string  `json:"ends,omitempty"`        // YYYY-MM-DD: last day it runs
+	EveryWeeks   int     `json:"every_weeks,omitempty"` // 2 = every other week from starts
 }
 
 // SeedFromFile loads a seed file into an empty database. It refuses to run
@@ -87,8 +90,8 @@ func (s *Store) Seed(ctx context.Context, f SeedFile) error {
 			}
 			for _, wd := range r.Weekdays {
 				if _, err := tx.ExecContext(ctx,
-					`INSERT INTO routine_tasks (weekday, position, title, area, why, est_min, metric_key, metric_amount) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-					wd, i, r.Title, r.Area, r.Why, est, r.MetricKey, r.MetricAmount); err != nil {
+					`INSERT INTO routine_tasks (weekday, position, title, area, why, est_min, metric_key, metric_amount, starts, ends, every_weeks) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+					wd, i, r.Title, r.Area, r.Why, est, r.MetricKey, r.MetricAmount, r.Starts, r.Ends, max(1, r.EveryWeeks)); err != nil {
 					return err
 				}
 			}

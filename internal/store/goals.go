@@ -138,6 +138,8 @@ type ImportFile struct {
 	RemoveMilestones []string          `json:"remove_milestones"` // labels
 	Targets          []Target          `json:"targets"`           // matched by key: days
 	Projects         []Project         `json:"projects"`          // matched by key
+	RoutineTasks     []RoutineTask     `json:"routine_tasks"`     // matched by weekday, title and start date
+	Routine          []RoutineItem     `json:"routine"`           // added when its text isn't there yet
 }
 
 // ImportFromFile loads an import file.
@@ -158,6 +160,9 @@ func (s *Store) ImportFromFile(ctx context.Context, path string) error {
 // Import applies f in one transaction. Learning progress already recorded is kept.
 func (s *Store) Import(ctx context.Context, f ImportFile) error {
 	return s.Tx(ctx, func(tx *sql.Tx) error {
+		if err := s.importRoutine(ctx, tx, f); err != nil {
+			return err
+		}
 		for k, v := range f.Settings {
 			if _, err := tx.ExecContext(ctx, `INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value`, k, v); err != nil {
 				return err

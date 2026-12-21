@@ -268,16 +268,21 @@ func (s *Store) PlanFromRoutine(ctx context.Context, date string) (int, error) {
 			return nil
 		}
 		rows, err := tx.QueryContext(ctx,
-			`SELECT title, area, why, est_min, metric_key, metric_amount FROM routine_tasks WHERE weekday = ? ORDER BY position, id`, int(d.Weekday()))
+			`SELECT title, area, why, est_min, metric_key, metric_amount, starts, ends, every_weeks FROM routine_tasks WHERE weekday = ? ORDER BY position, id`, int(d.Weekday()))
 		if err != nil {
 			return err
 		}
 		var tpl []NewTask
 		for rows.Next() {
 			var t NewTask
-			if err := rows.Scan(&t.Title, &t.Area, &t.Why, &t.EstMin, &t.MetricKey, &t.MetricAmount); err != nil {
+			var starts, ends string
+			var every int
+			if err := rows.Scan(&t.Title, &t.Area, &t.Why, &t.EstMin, &t.MetricKey, &t.MetricAmount, &starts, &ends, &every); err != nil {
 				rows.Close()
 				return err
+			}
+			if !routineApplies(starts, ends, every, date) {
+				continue
 			}
 			t.PlanDate = date
 			tpl = append(tpl, t)

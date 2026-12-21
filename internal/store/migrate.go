@@ -14,6 +14,7 @@ var migrations = []func(ctx context.Context, tx *sql.Tx) error{
 	migrateDesignV1,
 	migrateGoalSteps,
 	migrateUsageDays,
+	migrateRoutineDates,
 }
 
 // migrate applies every migration the database hasn't seen, each in its own transaction.
