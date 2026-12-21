@@ -58,7 +58,7 @@ func TestFormatMinutes(t *testing.T) {
 func TestBuildHomeAndCareer(t *testing.T) {
 	ctx := context.Background()
 	s := testStore(t)
-	h, err := BuildHome(ctx, s)
+	h, err := BuildHome(ctx, s, &PrepFiles{})
 	if err != nil {
 		t.Fatal(err)
 	}

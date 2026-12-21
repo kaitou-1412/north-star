@@ -19,6 +19,8 @@ type HomeTask struct {
 	store.Task
 	IsNext bool   `json:"is_next"`
 	Est    string `json:"est"`
+	Goal   string `json:"goal"`  // the goal it moves
+	Moves  string `json:"moves"` // what it moves, e.g. "DSA problems +2"
 }
 
 // Home is everything the Home screen needs.
@@ -44,6 +46,10 @@ type Home struct {
 	Over        bool   `json:"over"`       // more work than time
 	NextTooLong bool   `json:"next_too_long"`
 	DayName     string `json:"day_name"`
+
+	SpareMin int          `json:"spare_min"` // free time beyond what's planned
+	Goals    []GoalGlance `json:"goals"`     // How far you are
+	Backlog  []Step       `json:"backlog"`   // ranked next steps (Keep going); Next up uses the first when the plan is done
 }
 
 // TargetPace is a weekly target with where the plan says it should be today.
@@ -171,7 +177,7 @@ func firstName(display string) string {
 }
 
 // BuildHome assembles the Home screen.
-func BuildHome(ctx context.Context, s *store.Store) (Home, error) {
+func BuildHome(ctx context.Context, s *store.Store, files *PrepFiles) (Home, error) {
 	now := s.Now()
 	today := s.Today()
 	tasks, err := s.TasksOn(ctx, today)
@@ -204,6 +210,12 @@ func BuildHome(ctx context.Context, s *store.Store) (Home, error) {
 	for _, t := range targets {
 		h.Targets = append(h.Targets, Pace(t, now.Weekday()))
 	}
+	gs, _ := s.Goals(ctx)
+	names := goalNames(gs)
+	labels := map[string]string{}
+	for _, t := range targets {
+		labels[t.Key] = t.Label
+	}
 	next := PickNext(tasks)
 	planned, left, doneMin := 0, 0, 0
 	for _, t := range tasks {
@@ -215,6 +227,7 @@ func BuildHome(ctx context.Context, s *store.Store) (Home, error) {
 			left += t.EstMin
 		}
 		ht := HomeTask{Task: t, Est: FormatMinutes(t.EstMin), IsNext: next != nil && t.ID == next.ID}
+		ht.Goal, ht.Moves = taskGoal(t, names, labels)
 		h.Tasks = append(h.Tasks, ht)
 		if ht.IsNext {
 			cp := ht
@@ -250,6 +263,11 @@ func BuildHome(ctx context.Context, s *store.Store) (Home, error) {
 	}
 	h.NextTooLong = h.Next != nil && h.Next.EstMin > h.FreeMin
 	h.Summary = summary(len(tasks), h.DoneCount, left, apps, today)
+	h.SpareMin = max(0, h.FreeMin-left)
+	h.Goals = Glance(ctx, s, apps)
+	if h.Backlog, err = Backlog(ctx, s, files, h.SpareMin); err != nil {
+		return Home{}, err
+	}
 	return h, nil
 }
 
@@ -319,6 +337,8 @@ type MilestoneView struct {
 	store.Milestone
 	SourceText string `json:"source_text"`
 	CanAdd     bool   `json:"can_add"`
+	Href       string `json:"href,omitempty"`
+	LinkLabel  string `json:"link_label,omitempty"`
 }
 
 // GoalView is a goal with its honest measure, what moves it, and the next action.
@@ -458,6 +478,17 @@ func BuildCareer(ctx context.Context, s *store.Store, files *PrepFiles) (Career,
 	for _, m := range ms {
 		v := MilestoneView{Milestone: m}
 		switch m.Kind {
+		case "project":
+			// Counted from the project's PLAN.md; the file is the only record.
+			if pr, err := s.ProjectByKey(ctx, m.Source); err == nil {
+				pv := BuildProject(ctx, s, pr)
+				v.Value, v.Total = float64(pv.Progress.ChaptersDone), float64(pv.Progress.Chapters)
+				if !pv.HasPlan {
+					v.Total = m.Total
+				}
+			}
+			v.SourceText = "Read from PLAN.md: a chapter counts when all its Done when boxes are ticked"
+			v.Href, v.LinkLabel = "/projects/"+m.Source, "Open project"
 		case "prep":
 			n := counts[m.Source]
 			v.Value, v.Total = float64(n[0]), float64(n[1])

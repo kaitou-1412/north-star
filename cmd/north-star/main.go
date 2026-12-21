@@ -32,6 +32,7 @@ import (
 	"github.com/kaitou-1412/north-star/internal/mcp"
 	"github.com/kaitou-1412/north-star/internal/store"
 	"github.com/kaitou-1412/north-star/internal/usage"
+	"github.com/kaitou-1412/north-star/internal/weather"
 	"github.com/kaitou-1412/north-star/web"
 )
 
@@ -146,6 +147,8 @@ func serve(st *store.Store, log *slog.Logger, dataDir, dbPath, addr string) erro
 		ChatDir:    chatDir,
 		Prep:       &app.PrepFiles{},
 		Restart:    restartInfo(),
+		DataDir:    dataDir,
+		Weather:    &weather.Client{},
 	}
 	queueCtx, stopQueue := context.WithCancel(ctx)
 	defer stopQueue()

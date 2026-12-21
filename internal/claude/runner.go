@@ -138,7 +138,7 @@ func Classify(err error, text string) string {
 }
 
 func (r *Runner) run(ctx context.Context, inboxID int64, note string) (string, string, string) {
-	body, err := r.Store.Context(ctx)
+	body, err := r.contextBody(ctx)
 	if err != nil {
 		return "", "Couldn't read your context: " + err.Error(), ErrOther
 	}
@@ -269,6 +269,19 @@ func (r *Runner) exec(ctx context.Context, prompt, system, mcpPath, resume strin
 		return result{}, errb.String(), fmt.Errorf("claude ended without a result")
 	}
 	return res, errb.String(), nil
+}
+
+// contextBody is context.md as it is now (the file is the only record; the database
+// copy follows it), or the database copy when there is no file.
+func (r *Runner) contextBody(ctx context.Context) (string, error) {
+	if b, err := os.ReadFile(filepath.Join(r.DataDir, "context.md")); err == nil {
+		body := string(b)
+		if cur, _ := r.Store.Context(ctx); cur != body {
+			r.Store.SetContext(ctx, body)
+		}
+		return body, nil
+	}
+	return r.Store.Context(ctx)
 }
 
 // cleanEnv drops variables that mark this process as running inside another

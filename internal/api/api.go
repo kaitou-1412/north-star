@@ -20,6 +20,7 @@ import (
 	"github.com/kaitou-1412/north-star/internal/claude"
 	"github.com/kaitou-1412/north-star/internal/store"
 	"github.com/kaitou-1412/north-star/internal/usage"
+	"github.com/kaitou-1412/north-star/internal/weather"
 )
 
 // Server holds the API's dependencies.
@@ -33,6 +34,8 @@ type Server struct {
 	Log        *slog.Logger
 	Prep       *app.PrepFiles
 	Restart    Restart // how to start the server again, shown when it is down
+	DataDir    string  // holds context.md
+	Weather    *weather.Client
 }
 
 // Restart tells the page how to bring the server back, so the offline banner
@@ -81,6 +84,8 @@ func (s *Server) Routes() http.Handler {
 		r.Post("/inbox/{id}/unqueue", s.unqueueInbox)
 		r.Get("/usage", s.usage)
 		r.Get("/limits", s.limits)
+		s.goalRoutes(r)
+		s.ambientRoutes(r)
 	})
 	r.Handle("/*", s.spa())
 	return r
@@ -151,7 +156,7 @@ func (s *Server) meta(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) home(w http.ResponseWriter, r *http.Request) {
-	h, err := app.BuildHome(r.Context(), s.Store)
+	h, err := app.BuildHome(r.Context(), s.Store, s.Prep)
 	if err != nil {
 		s.fail(w, http.StatusInternalServerError, err)
 		return

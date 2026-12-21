@@ -108,13 +108,14 @@ type Task struct {
 	Done         bool    `json:"done"`
 	Skipped      bool    `json:"skipped"`
 	SkippedAt    string  `json:"skipped_at,omitempty"`
+	Source       string  `json:"source,omitempty"` // the backlog step it was pulled from, if any
 }
 
-const taskCols = `id, plan_date, position, title, area, why, est_min, metric_key, metric_amount, done_at IS NOT NULL, COALESCE(skipped_at, '')`
+const taskCols = `id, plan_date, position, title, area, why, est_min, metric_key, metric_amount, done_at IS NOT NULL, COALESCE(skipped_at, ''), source`
 
 func scanTask(sc interface{ Scan(...any) error }) (Task, error) {
 	var t Task
-	err := sc.Scan(&t.ID, &t.PlanDate, &t.Position, &t.Title, &t.Area, &t.Why, &t.EstMin, &t.MetricKey, &t.MetricAmount, &t.Done, &t.SkippedAt)
+	err := sc.Scan(&t.ID, &t.PlanDate, &t.Position, &t.Title, &t.Area, &t.Why, &t.EstMin, &t.MetricKey, &t.MetricAmount, &t.Done, &t.SkippedAt, &t.Source)
 	t.Skipped = t.SkippedAt != ""
 	return t, err
 }
@@ -151,7 +152,8 @@ type NewTask struct {
 	EstMin       int     `json:"est_min"`
 	MetricKey    string  `json:"metric_key"`
 	MetricAmount float64 `json:"metric_amount"`
-	First        bool    `json:"first"` // put it at the top of the day
+	First        bool    `json:"first"`  // put it at the top of the day
+	Source       string  `json:"source"` // backlog step id, when pulled from the backlog
 }
 
 type querier interface {
@@ -182,9 +184,9 @@ func (s *Store) AddTask(ctx context.Context, q querier, t NewTask) (int64, error
 		}
 	}
 	res, err := q.ExecContext(ctx,
-		`INSERT INTO tasks (plan_date, position, title, area, why, est_min, metric_key, metric_amount, created_at)
-		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		t.PlanDate, pos, t.Title, t.Area, t.Why, t.EstMin, t.MetricKey, t.MetricAmount, s.stamp())
+		`INSERT INTO tasks (plan_date, position, title, area, why, est_min, metric_key, metric_amount, source, created_at)
+		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		t.PlanDate, pos, t.Title, t.Area, t.Why, t.EstMin, t.MetricKey, t.MetricAmount, t.Source, s.stamp())
 	if err != nil {
 		return 0, err
 	}

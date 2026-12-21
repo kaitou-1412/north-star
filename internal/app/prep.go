@@ -58,6 +58,7 @@ type Prep struct {
 	Practice  map[string]map[string]bool `json:"practice"`
 	Today     string                     `json:"today"`
 	Rateable  int                        `json:"rateable"`
+	Blanks    []prep.Blank               `json:"blanks"` // answers that still need your facts
 	DueCount  int                        `json:"due_count"`
 	Confident int                        `json:"confident"`
 }
@@ -105,7 +106,7 @@ func BuildPrep(ctx context.Context, s *store.Store, files *PrepFiles) (Prep, err
 	if err != nil {
 		return Prep{}, err
 	}
-	p := Prep{Path: path, Doc: doc, Reviews: reviewStates(s, latest), Practice: practice, Today: s.Today()}
+	p := Prep{Path: path, Doc: doc, Reviews: reviewStates(s, latest), Practice: practice, Today: s.Today(), Blanks: prep.Blanks(doc)}
 	for _, ids := range rateableIDs(doc) {
 		for _, id := range ids {
 			p.Rateable++

@@ -137,6 +137,7 @@ type ImportFile struct {
 	Milestones       []Milestone       `json:"milestones"`        // matched by label: kind, source, unit, value, total, note
 	RemoveMilestones []string          `json:"remove_milestones"` // labels
 	Targets          []Target          `json:"targets"`           // matched by key: days
+	Projects         []Project         `json:"projects"`          // matched by key
 }
 
 // ImportFromFile loads an import file.
@@ -208,6 +209,11 @@ func (s *Store) Import(ctx context.Context, f ImportFile) error {
 		}
 		for _, label := range f.RemoveMilestones {
 			if _, err := tx.ExecContext(ctx, `DELETE FROM milestones WHERE label = ?`, label); err != nil {
+				return err
+			}
+		}
+		for i, p := range f.Projects {
+			if err := upsertProject(ctx, tx, p, i, s.stamp()); err != nil {
 				return err
 			}
 		}
