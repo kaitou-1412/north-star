@@ -13,11 +13,11 @@ export default function Home() {
   const { data: h, error, refresh, slow } = useData(api.home)
   const amb = useData(api.ambient)
   const geo = useLiveLocation(amb.refresh)
-  // A new thought is being written for this moment: check back once it's likely ready.
+  // Claude is picking a quote for this moment (a few seconds): check back shortly.
   const thoughtPending = !!amb.data?.thought_pending
   useEffect(() => {
     if (!thoughtPending) return
-    const t = setTimeout(() => { amb.refresh() }, 25_000)
+    const t = setTimeout(() => { amb.refresh() }, 5_000)
     return () => clearTimeout(t)
   }, [thoughtPending, amb.refresh])
   const [pick, setPick] = useState(0)
@@ -83,7 +83,7 @@ export default function Home() {
         {amb.data && (
           <figure className="thought">
             <figcaption className="small-label">{amb.data.thought.label}</figcaption>
-            <p className="thought-text">{amb.data.thought.text}</p>
+            <blockquote className="thought-text">“{amb.data.thought.text}”</blockquote>
             <span className="meta">{amb.data.thought.by}</span>
           </figure>
         )}

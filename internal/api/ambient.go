@@ -5,10 +5,12 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"net/http"
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/go-chi/chi/v5"
@@ -59,46 +61,78 @@ func (s *Server) ambient(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, out)
 }
 
-// Thought is the line at the top of Home.
+// Thought is the quote at the top of Home.
 type Thought struct {
-	Label string `json:"label"`
-	Text  string `json:"text"`
-	By    string `json:"by"`
+	Label  string `json:"label"`  // This morning | This afternoon | Tonight
+	Text   string `json:"text"`   // the quote
+	By     string `json:"by"`     // its source
+	Picked string `json:"picked"` // claude | rules
 }
 
-// thoughtFor returns the thought for this moment. Claude (Haiku) writes it when the
-// moment changes: a new part of the day, the plan started or finished, an interview
-// or something due appearing, rain. Within one part of the day a line is kept at
-// least 30 minutes. Above 80% of the usage limit, or when Claude fails, the line is
-// written from rules instead; pending says a Claude line is on its way.
+// thoughtFor returns the quote for this moment. When the moment changes (a new part
+// of the day, the plan started or finished, an interview or something due appearing,
+// rain), Claude (Haiku) reads the day and picks, from a couple of dozen unseen
+// quotes across all moods, the one whose feeling fits; the previous quote stays up
+// meanwhile and pending says a new one is coming. Within one part of the day a quote
+// stays at least 30 minutes. Above 80% of the usage limit, or when Claude fails, the
+// mood is worked out by rules and a quote picked for it. No quote repeats until every
+// quote for its mood has been shown.
 func (s *Server) thoughtFor(ctx context.Context, wx *app.WeatherNow) (Thought, bool) {
+	now := s.Store.Now()
 	m, err := app.BuildMoment(ctx, s.Store, s.Prep, wx)
 	if err != nil {
 		s.Log.Warn("thought", "err", err)
-		return Thought{Label: "Right now", Text: "One step at a time: start with Next up.", By: "From today’s plan"}, false
+		q := app.QuoteForMood("focus", nil, uint64(now.YearDay()))
+		return Thought{Label: "Today", Text: q.Text, By: q.By, Picked: "rules"}, false
 	}
-	rules := Thought{Label: m.Label, Text: m.Rules, By: "From today’s plan"}
 	get := func(k string) string { v, _ := s.Store.Setting(ctx, k, ""); return v }
-	text, key, slot := get("thought_text"), get("thought_key"), get("thought_slot")
-	at, _ := time.Parse(time.RFC3339, get("thought_at"))
-	claude := Thought{Label: m.Label, Text: text, By: "Claude, " + at.In(s.Store.Now().Location()).Format("3:04 PM")}
-	now := s.Store.Now()
-	if text != "" && key == m.Key {
-		return claude, false
+	id, _ := strconv.Atoi(get("thought_id"))
+	cur, ok := app.QuoteByID(id)
+	shown := Thought{Label: m.Label, Text: cur.Text, By: cur.By, Picked: get("thought_by")}
+	if ok && get("thought_key") == m.Key {
+		return shown, false
 	}
-	if text != "" && slot == m.Slot && now.Sub(at) < 30*time.Minute {
-		return claude, false // the moment changed, but this line is recent enough
+	if ok && get("thought_slot") == m.Slot && now.Sub(parseTime(get("thought_at"))) < 30*time.Minute {
+		return shown, false // the moment changed, but this quote is recent enough
 	}
-	if s.Runner == nil || get("thought_fail_key") == m.Key && now.Sub(parseTime(get("thought_fail_at"))) < 30*time.Minute {
-		return rules, false
-	}
+	useClaude := s.Runner != nil &&
+		!(get("thought_fail_key") == m.Key && now.Sub(parseTime(get("thought_fail_at"))) < 30*time.Minute)
 	if p := usage.Pill(usage.LoadLimits(s.LimitsPath, now), now); p.HasData && p.Pct >= 80 {
-		return rules, false // save the plan's usage for Tell Claude and your own work
+		useClaude = false // save the plan's usage for Tell Claude and your own work
 	}
-	if !s.startThought(m) {
-		return rules, true // already being written
+	if useClaude {
+		s.startThought(m)
+		if ok {
+			return shown, true // keep the last quote up until Claude has picked
+		}
 	}
-	return rules, true
+	q := app.QuoteForMood(m.Mood, s.seenQuotes(ctx), uint64(m.Seed))
+	if !useClaude {
+		s.saveThought(ctx, m, q, "rules")
+	}
+	return Thought{Label: m.Label, Text: q.Text, By: q.By, Picked: "rules"}, useClaude
+}
+
+func (s *Server) seenQuotes(ctx context.Context) map[int]bool {
+	v, _ := s.Store.Setting(ctx, "thought_seen", "")
+	seen := map[int]bool{}
+	for _, f := range strings.Split(v, ",") {
+		if n, err := strconv.Atoi(f); err == nil {
+			seen[n] = true
+		}
+	}
+	return seen
+}
+
+func (s *Server) saveThought(ctx context.Context, m app.Moment, q app.Quote, by string) {
+	seen, _ := s.Store.Setting(ctx, "thought_seen", "")
+	if seen != "" {
+		seen += ","
+	}
+	for k, v := range map[string]string{"thought_id": strconv.Itoa(q.ID), "thought_key": m.Key, "thought_slot": m.Slot,
+		"thought_at": s.Store.Now().Format(time.RFC3339), "thought_by": by, "thought_seen": seen + strconv.Itoa(q.ID)} {
+		s.Store.SetSetting(ctx, k, v)
+	}
 }
 
 func (s *Server) thoughtDone() bool {
@@ -109,32 +143,34 @@ func (s *Server) thoughtDone() bool {
 
 func parseTime(v string) time.Time { t, _ := time.Parse(time.RFC3339, v); return t }
 
-// startThought writes the line in the background, one at a time.
-func (s *Server) startThought(m app.Moment) bool {
+// startThought has Claude pick the quote in the background, one run at a time.
+func (s *Server) startThought(m app.Moment) {
 	s.thoughtMu.Lock()
 	if s.thoughtBusy {
 		s.thoughtMu.Unlock()
-		return false
+		return
 	}
 	s.thoughtBusy = true
 	s.thoughtMu.Unlock()
 	go func() {
 		defer func() { s.thoughtMu.Lock(); s.thoughtBusy = false; s.thoughtMu.Unlock() }()
 		ctx := context.Background()
+		seen := s.seenQuotes(ctx)
+		c := app.Candidates(seen, 3, uint64(time.Now().UnixNano()))
 		start := time.Now()
-		line, err := s.Runner.Thought(ctx, m.Facts)
+		n, err := s.Runner.PickQuote(ctx, m.Facts, app.Menu(c))
+		if err == nil && (n < 1 || n > len(c)) {
+			err = fmt.Errorf("picked %d of %d", n, len(c))
+		}
 		s.Log.Info("thought run", "took", time.Since(start).Round(time.Second), "err", err)
-		stamp := s.Store.Now().Format(time.RFC3339)
 		if err != nil {
 			s.Store.SetSetting(ctx, "thought_fail_key", m.Key)
-			s.Store.SetSetting(ctx, "thought_fail_at", stamp)
+			s.Store.SetSetting(ctx, "thought_fail_at", s.Store.Now().Format(time.RFC3339))
+			s.saveThought(ctx, m, app.QuoteForMood(m.Mood, seen, uint64(m.Seed)), "rules")
 			return
 		}
-		for k, v := range map[string]string{"thought_text": line, "thought_key": m.Key, "thought_slot": m.Slot, "thought_at": stamp} {
-			s.Store.SetSetting(ctx, k, v)
-		}
+		s.saveThought(ctx, m, c[n-1], "claude")
 	}()
-	return true
 }
 
 // weatherLocation saves where you are, rounded to about 1 km.

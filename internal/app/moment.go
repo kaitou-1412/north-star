@@ -19,15 +19,16 @@ type WeatherNow struct {
 	Rain bool
 }
 
-// Moment is a snapshot of the day for the thought: the facts Claude writes from, a
-// key that changes only when the moment meaningfully changes, and a line written
-// from rules for when Claude isn't used.
+// Moment is a snapshot of the day for the thought: the facts Claude reads to sense
+// the mood, a key that changes only when the moment meaningfully changes, and the
+// mood worked out by rules for when Claude isn't used.
 type Moment struct {
 	Key   string
 	Slot  string // date|morning, date|afternoon, date|night
 	Label string // This morning | This afternoon | Tonight
 	Facts string
-	Rules string
+	Mood  string // start, focus, persist, courage, patience, rest, calm or growth
+	Seed  int    // varies the rules pick between days and parts of the day
 }
 
 func slotOf(h int) (string, string) {
@@ -120,23 +121,32 @@ func BuildMoment(ctx context.Context, s *store.Store, files *PrepFiles, wx *Weat
 	}
 	m.Facts = strings.Join(f, "\n")
 	m.Key = fmt.Sprintf("%s|%s|iv%d|due%d|rain%v", m.Slot, bucket, len(interviews), len(due), rain)
-	m.Rules = rulesLine(h, top, slot, now)
+	m.Mood = moodOf(h, slot, len(due) > 0 || len(interviews) > 0 && slot == "morning", rain, now)
+	m.Seed = now.YearDay()*3 + map[string]int{"morning": 0, "afternoon": 1, "night": 2}[slot]
 	return m, nil
 }
 
-// rulesLine is the free, instant thought used when Claude isn't.
-func rulesLine(h Home, top *Step, slot string, now time.Time) string {
-	switch {
-	case h.Total == 0 && top != nil:
-		return fmt.Sprintf("Nothing planned yet. Start with %s, %s.", lowerFirst(top.Title), top.Est)
-	case h.Total == 0:
-		return "Nothing planned yet. Plan today from your routine and take the first step."
-	case h.Next == nil && top != nil && h.SpareMin >= 20 && now.Hour() < 23:
-		return fmt.Sprintf("Plan done with %s free. %s would move %s most.", FormatMinutes(h.SpareMin), top.Title, strings.ToLower(top.Goal))
-	case h.Next == nil && slot == "night":
-		return "Plan done. Rest well; tomorrow starts with Next up."
-	case h.Next == nil:
-		return "Plan done. A short step from Keep going would make it a strong day."
+// moodOf names the feeling of the moment, for picking a quote without Claude.
+func moodOf(h Home, slot string, bigDay, rain bool, now time.Time) string {
+	behind := false
+	for _, t := range h.Targets {
+		if strings.Contains(strings.ToLower(t.Pace), "behind") {
+			behind = true
+		}
 	}
-	return fmt.Sprintf("%d of %d done, %s to go. Next: %s.", h.DoneCount, h.Total, FormatMinutes(h.LeftMin), lowerFirst(h.Next.Title))
+	switch {
+	case slot == "night" && (h.Next == nil || now.Hour() >= 22 || now.Hour() < 5):
+		return "rest"
+	case bigDay:
+		return "courage"
+	case rain:
+		return "calm"
+	case h.Total > 0 && h.Next == nil:
+		return "growth"
+	case slot == "morning" && h.DoneCount == 0:
+		return "start"
+	case behind || slot == "afternoon" && h.DoneCount*2 < h.Total:
+		return "persist"
+	}
+	return "focus"
 }

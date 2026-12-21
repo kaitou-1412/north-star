@@ -35,10 +35,10 @@ export type Project = {
 }
 export type Blank = { id: string; title: string; section: string; placeholders: string[] }
 export type Ambient = {
-  thought: { label: string; text: string; by: string }
+  thought: { label: string; text: string; by: string; picked: 'claude' | 'rules' }
   weather: { temp: number; hi: number; lo: number; city: string; sky: string; icon: 'sun' | 'moon' | 'cloud' | 'rain'; tip: string; live: boolean } | null
   needs_location: boolean
-  thought_pending: boolean // Claude is writing a new line for this moment
+  thought_pending: boolean // Claude is picking a new quote for this moment
 }
 export type ContextDoc = { body: string; hash: string; path: string; exists: boolean; saved_at?: string }
 
