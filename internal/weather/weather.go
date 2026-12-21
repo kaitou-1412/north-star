@@ -29,8 +29,9 @@ type Forecast struct {
 // Client calls Open-Meteo.
 type Client struct {
 	HTTP    *http.Client
-	BaseURL string // default https://api.open-meteo.com
-	TTL     time.Duration
+	BaseURL string        // default https://api.open-meteo.com
+	GeoURL  string        // default https://nominatim.openstreetmap.org
+	TTL     time.Duration // default 15 min: Open-Meteo updates current conditions every 15 minutes
 
 	mu    sync.Mutex
 	cache map[string]cached
@@ -67,7 +68,7 @@ func (c *Client) Get(ctx context.Context, lat, lon float64, now time.Time) (Fore
 	key := fmt.Sprintf("%.2f,%.2f", lat, lon)
 	ttl := c.TTL
 	if ttl == 0 {
-		ttl = 30 * time.Minute
+		ttl = 15 * time.Minute
 	}
 	c.mu.Lock()
 	if e, ok := c.cache[key]; ok && now.Sub(e.at) < ttl {
@@ -198,4 +199,44 @@ func Tip(f Forecast, hour int) string {
 		return "Strong sun at midday: sunscreen if you go out."
 	}
 	return "Nothing extra to carry today."
+}
+
+// ReverseCity names the town or city at (lat, lon), using OpenStreetMap's Nominatim
+// (free; same ~1 km rounded coordinates as the forecast). Empty when it can't tell.
+func (c *Client) ReverseCity(ctx context.Context, lat, lon float64) (string, error) {
+	base := c.GeoURL
+	if base == "" {
+		base = "https://nominatim.openstreetmap.org"
+	}
+	q := url.Values{"format": {"jsonv2"}, "lat": {fmt.Sprintf("%.2f", Round2(lat))}, "lon": {fmt.Sprintf("%.2f", Round2(lon))},
+		"zoom": {"10"}, "accept-language": {"en"}}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, base+"/reverse?"+q.Encode(), nil)
+	if err != nil {
+		return "", err
+	}
+	req.Header.Set("User-Agent", "north-star-dashboard/1.0 (personal, local)") // Nominatim asks clients to identify themselves
+	hc := c.HTTP
+	if hc == nil {
+		hc = &http.Client{Timeout: 8 * time.Second}
+	}
+	res, err := hc.Do(req)
+	if err != nil {
+		return "", err
+	}
+	defer res.Body.Close()
+	if res.StatusCode != http.StatusOK {
+		return "", fmt.Errorf("place lookup answered %s", res.Status)
+	}
+	var r struct {
+		Address map[string]string `json:"address"`
+	}
+	if err := json.NewDecoder(res.Body).Decode(&r); err != nil {
+		return "", err
+	}
+	for _, k := range []string{"city", "town", "village", "municipality", "suburb", "county", "state_district", "state"} {
+		if v := r.Address[k]; v != "" {
+			return v, nil
+		}
+	}
+	return "", nil
 }

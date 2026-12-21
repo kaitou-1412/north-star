@@ -49,7 +49,8 @@ func (s *Server) ambient(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	city, _ := s.Store.Setting(ctx, "weather_city", "Your area")
-	out["weather"] = map[string]any{
+	src, _ := s.Store.Setting(ctx, "weather_source", "")
+	out["weather"] = map[string]any{"live": src == "live",
 		"temp": f.Temp, "hi": f.Hi, "lo": f.Lo, "city": city, "sky": weather.Sky(f.Code),
 		"icon": weather.Icon(f), "tip": weather.Tip(f, now.Hour()),
 	}
@@ -68,18 +69,33 @@ func (s *Server) weatherLocation(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ctx := r.Context()
-	if err := s.Store.SetSetting(ctx, "weather_lat", strconv.FormatFloat(weather.Round2(b.Lat), 'f', 2, 64)); err != nil {
-		s.fail(w, http.StatusInternalServerError, err)
-		return
+	lat, lon := strconv.FormatFloat(weather.Round2(b.Lat), 'f', 2, 64), strconv.FormatFloat(weather.Round2(b.Lon), 'f', 2, 64)
+	oldLat, _ := s.Store.Setting(ctx, "weather_lat", "")
+	oldLon, _ := s.Store.Setting(ctx, "weather_lon", "")
+	moved := lat != oldLat || lon != oldLon
+	for k, v := range map[string]string{"weather_lat": lat, "weather_lon": lon, "weather_source": "live"} {
+		if err := s.Store.SetSetting(ctx, k, v); err != nil {
+			s.fail(w, http.StatusInternalServerError, err)
+			return
+		}
 	}
-	if err := s.Store.SetSetting(ctx, "weather_lon", strconv.FormatFloat(weather.Round2(b.Lon), 'f', 2, 64)); err != nil {
-		s.fail(w, http.StatusInternalServerError, err)
-		return
+	city := b.City
+	if city == "" && moved && s.Weather != nil {
+		// Name the new place once per move; the same ~1 km coordinates as the forecast.
+		c, err := s.Weather.ReverseCity(ctx, b.Lat, b.Lon)
+		if err != nil {
+			s.Log.Warn("place lookup", "err", err)
+		}
+		city = c
+		if city == "" {
+			city = "Near you"
+		}
 	}
-	if b.City != "" {
-		s.Store.SetSetting(ctx, "weather_city", b.City)
+	if city != "" {
+		s.Store.SetSetting(ctx, "weather_city", city)
 	}
-	s.ok(w, nil)
+	cur, _ := s.Store.Setting(ctx, "weather_city", "")
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "city": cur, "moved": moved})
 }
 
 func (s *Server) contextPath() string { return filepath.Join(s.DataDir, "context.md") }

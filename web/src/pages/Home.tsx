@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { api, type Ambient, type GoalGlance, type Home as HomeData, type InboxItem, type Step, type TargetPace } from '../api'
 import { CopyButton, Link, Ring, SectionError, Skeleton, Toast, WarnIcon, fmtMin, useData, useOnline, useToast, type ToastState } from '../ui'
 
@@ -12,6 +12,7 @@ const targetColors = [
 export default function Home() {
   const { data: h, error, refresh, slow } = useData(api.home)
   const amb = useData(api.ambient)
+  const geo = useLiveLocation(amb.refresh)
   const [pick, setPick] = useState(0)
   const [showAll, setShowAll] = useState(false)
   const [busy, setBusy] = useState(false)
@@ -70,7 +71,7 @@ export default function Home() {
             <h1 className="title">{h.greeting}</h1>
             <p className="lede">{h.summary}</p>
           </div>
-          {amb.data && <WeatherCard a={amb.data} onSet={amb.refresh} />}
+          {amb.data && <WeatherCard a={amb.data} geo={geo} />}
         </div>
         {amb.data && (
           <figure className="thought">
@@ -282,9 +283,62 @@ const WX: Record<string, string> = {
   cloud: 'M7 18a4.5 4.5 0 0 1-.4-9 6 6 0 0 1 11.4 1.6A3.7 3.7 0 0 1 17.5 18z',
 }
 
-// Weather: one tip for the day. Location is asked once; only ~1 km rounded coordinates leave the Mac.
-function WeatherCard({ a, onSet }: { a: Ambient; onSet: () => Promise<void> }) {
-  const [msg, setMsg] = useState('')
+// Live location: once you allow it, every visit (and every 15 minutes while Home is open)
+// sends your position, rounded to about 1 km, so the weather follows where you are.
+type Geo = { state: 'unknown' | 'prompt' | 'granted' | 'denied' | 'unsupported'; locate: () => void; error: string }
+function useLiveLocation(onUpdate: () => Promise<void>): Geo {
+  const [state, setState] = useState<Geo['state']>('unknown')
+  const [error, setError] = useState('')
+  const locate = useCallback(() => {
+    if (!navigator.geolocation) { setState('unsupported'); return }
+    navigator.geolocation.getCurrentPosition(
+      async (pos) => {
+        setState('granted')
+        setError('')
+        try { await api.setLocation(pos.coords.latitude, pos.coords.longitude) } catch (e) { setError((e as Error).message) }
+        await onUpdate()
+      },
+      (err) => {
+        if (err.code === err.PERMISSION_DENIED) setState('denied')
+        else setError('Couldn’t get your location just now; showing the last known place.')
+      },
+      { maximumAge: 10 * 60_000, timeout: 15_000 })
+  }, [onUpdate])
+  useEffect(() => {
+    let timer: ReturnType<typeof setInterval> | undefined
+    let status: PermissionStatus | undefined
+    const start = (st: PermissionState) => {
+      setState(st)
+      clearInterval(timer)
+      if (st === 'granted') {
+        locate()
+        timer = setInterval(locate, 15 * 60_000)
+      }
+    }
+    if (!navigator.geolocation) { setState('unsupported'); return }
+    if (navigator.permissions?.query) {
+      navigator.permissions.query({ name: 'geolocation' }).then((p) => {
+        status = p
+        start(p.state)
+        p.onchange = () => start(p.state)
+      }).catch(() => setState('prompt'))
+    } else {
+      setState('prompt')
+    }
+    // The temperature refreshes with the forecast every 15 minutes even without a move.
+    const tick = setInterval(() => { onUpdate() }, 15 * 60_000)
+    return () => { clearInterval(timer); clearInterval(tick); if (status) status.onchange = null }
+  }, [locate, onUpdate])
+  return { state, locate, error }
+}
+
+// Weather: one tip for the day, for where you are.
+function WeatherCard({ a, geo }: { a: Ambient; geo: Geo }) {
+  const ask = geo.state === 'prompt' && (
+    <button type="button" className="link-btn small" style={{ alignSelf: 'flex-start', padding: 0, minHeight: 32 }} onClick={geo.locate}>Use my live location</button>
+  )
+  const note = geo.state === 'denied' ? 'Location is blocked for this page, so this is the last known place. Allow it in Chrome’s site settings to follow you.'
+    : geo.error
   if (a.weather) {
     const w = a.weather
     return (
@@ -293,27 +347,22 @@ function WeatherCard({ a, onSet }: { a: Ambient; onSet: () => Promise<void> }) {
           <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke={w.icon === 'sun' ? 'var(--warn)' : 'var(--accent)'} strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={WX[w.icon]} /></svg>
           <div className="stack" style={{ gap: 2, minWidth: 0 }}>
             <span className="wx-temp">{Math.round(w.temp)}°</span>
-            <span className="meta">{w.city} · {w.sky}</span>
+            <span className="meta">{w.city}{geo.state === 'granted' ? ' · live' : ''} · {w.sky}</span>
             <span className="meta">H {Math.round(w.hi)}° · L {Math.round(w.lo)}°</span>
           </div>
         </div>
         <p className="wx-tip">{w.tip}</p>
+        {ask}
+        {note && <p className="meta" style={{ margin: 0, lineHeight: 1.45 }}>{note}</p>}
       </section>
     )
   }
-  if (!a.needs_location) return null
-  const locate = () => {
-    if (!navigator.geolocation) { setMsg('This browser can’t share a location.'); return }
-    navigator.geolocation.getCurrentPosition(
-      async (pos) => { await api.setLocation(pos.coords.latitude, pos.coords.longitude).catch((e: Error) => setMsg(e.message)); await onSet() },
-      () => setMsg('Location wasn’t shared. You can allow it for this page in the browser.'),
-      { maximumAge: 3600_000, timeout: 10_000 })
-  }
+  if (geo.state === 'granted' || geo.state === 'unknown') return null
   return (
     <section aria-label="Weather" className="card wx">
-      <p className="wx-tip" style={{ margin: 0 }}>Weather and a tip for the day, from your location rounded to about 1 km.</p>
-      <button type="button" className="pill secondary small" style={{ alignSelf: 'flex-start' }} onClick={locate}>Use my location</button>
-      {msg && <p className="meta" style={{ margin: 0 }}>{msg}</p>}
+      <p className="wx-tip" style={{ margin: 0 }}>Weather and a tip for the day, for where you are. Your location is rounded to about 1 km.</p>
+      {geo.state === 'prompt' && <button type="button" className="pill secondary small" style={{ alignSelf: 'flex-start' }} onClick={geo.locate}>Use my live location</button>}
+      {note && <p className="meta" style={{ margin: 0 }}>{note}</p>}
     </section>
   )
 }

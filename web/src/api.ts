@@ -36,7 +36,7 @@ export type Project = {
 export type Blank = { id: string; title: string; section: string; placeholders: string[] }
 export type Ambient = {
   thought: { label: string; text: string; by: string }
-  weather: { temp: number; hi: number; lo: number; city: string; sky: string; icon: 'sun' | 'moon' | 'cloud' | 'rain'; tip: string } | null
+  weather: { temp: number; hi: number; lo: number; city: string; sky: string; icon: 'sun' | 'moon' | 'cloud' | 'rain'; tip: string; live: boolean } | null
   needs_location: boolean
 }
 export type ContextDoc = { body: string; hash: string; path: string; exists: boolean; saved_at?: string }
@@ -302,7 +302,7 @@ export const api = {
   learningProject: (key: string) => call<Project>('POST', `/learning/${encodeURIComponent(key)}/project`),
   unlock: () => call<{ days: number; need: number }>('GET', '/unlock'),
   ambient: () => call<Ambient>('GET', '/ambient'),
-  setLocation: (lat: number, lon: number, city?: string) => call('POST', '/weather/location', { lat, lon, city }),
+  setLocation: (lat: number, lon: number, city?: string) => call<{ ok: boolean; city: string; moved: boolean }>('POST', '/weather/location', { lat, lon, city }),
   getContext: () => call<ContextDoc>('GET', '/context'),
   putContext: (body: string, base_hash: string, force = false) => call<{ hash: string; saved_at: string }>('PUT', '/context', { body, base_hash, force }),
 }

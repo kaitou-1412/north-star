@@ -39,7 +39,7 @@ func TestGetRoundsCachesAndReadsTheForecast(t *testing.T) {
 	if calls.Load() != 1 {
 		t.Errorf("cached call hit the service: %d calls", calls.Load())
 	}
-	c.Get(context.Background(), 12.97, 77.59, now.Add(31*time.Minute))
+	c.Get(context.Background(), 12.97, 77.59, now.Add(16*time.Minute))
 	if calls.Load() != 2 {
 		t.Errorf("stale cache not refreshed: %d calls", calls.Load())
 	}
@@ -67,5 +67,22 @@ func TestTipRules(t *testing.T) {
 	}
 	if Icon(Forecast{Code: 0, IsDay: false, RainHour: -1}) != "moon" || Icon(Forecast{Code: 63, RainHour: -1}) != "rain" {
 		t.Error("icons")
+	}
+}
+
+func TestReverseCity(t *testing.T) {
+	var ua, q string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		ua, q = r.Header.Get("User-Agent"), r.URL.RawQuery
+		w.Write([]byte(`{"address":{"suburb":"Koramangala","city":"Bengaluru","state":"Karnataka"}}`))
+	}))
+	defer srv.Close()
+	c := &Client{GeoURL: srv.URL}
+	city, err := c.ReverseCity(context.Background(), 12.934567, 77.623456)
+	if err != nil || city != "Bengaluru" {
+		t.Fatalf("city %q %v", city, err)
+	}
+	if !strings.Contains(q, "lat=12.93") || strings.Contains(q, "12.9345") || ua == "" || strings.Contains(ua, "@") {
+		t.Errorf("query %q ua %q: 2 decimals only, a generic client name, no contact details", q, ua)
 	}
 }

@@ -182,7 +182,11 @@ func TestAmbientWeatherAndThought(t *testing.T) {
 		w.Write([]byte(`{"current":{"temperature_2m":24,"weather_code":0,"is_day":1},"hourly":{"time":[],"precipitation_probability":[]},"daily":{"temperature_2m_max":[27],"temperature_2m_min":[15],"uv_index_max":[6]}}`))
 	}))
 	defer srv.Close()
-	s.Weather = &weather.Client{BaseURL: srv.URL}
+	geo := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Write([]byte(`{"address":{"city":"Pune"}}`))
+	}))
+	defer geo.Close()
+	s.Weather = &weather.Client{BaseURL: srv.URL, GeoURL: geo.URL}
 	do(t, h, "GET", "/api/ambient", "", &got)
 	if got["needs_location"] != true || got["weather"] != nil {
 		t.Fatalf("before a location: %+v", got)
@@ -195,8 +199,18 @@ func TestAmbientWeatherAndThought(t *testing.T) {
 	}
 	do(t, h, "GET", "/api/ambient", "", &got)
 	wx, _ := got["weather"].(map[string]any)
-	if wx == nil || wx["city"] != "Bengaluru" || wx["tip"] == "" {
+	if wx == nil || wx["city"] != "Bengaluru" || wx["tip"] == "" || wx["live"] != true {
 		t.Fatalf("weather: %+v", got)
+	}
+	// Moving with no city given: the place is looked up once.
+	var moved map[string]any
+	do(t, h, "POST", "/api/weather/location", `{"lat":18.5204,"lon":73.8567}`, &moved)
+	if moved["city"] != "Pune" || moved["moved"] != true {
+		t.Errorf("after moving: %+v", moved)
+	}
+	do(t, h, "POST", "/api/weather/location", `{"lat":18.5204,"lon":73.8567}`, &moved)
+	if moved["moved"] != false || moved["city"] != "Pune" {
+		t.Errorf("same place again: %+v", moved)
 	}
 	var u map[string]int
 	do(t, h, "GET", "/api/unlock", "", &u)
