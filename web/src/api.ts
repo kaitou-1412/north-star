@@ -17,7 +17,7 @@ export type Task = {
 export type Target = { key: string; label: string; goal: number; value: number; days: number }
 export type TargetPace = Target & { expected: number; pace: string; pace_tone: 'good' | 'warn' | 'muted'; unit: string }
 
-export type Action = { type: string; summary: string }
+export type Action = { type: string; summary: string; metric_key?: string; metric_amount?: number }
 
 export type InboxStatus = 'thinking' | 'ready' | 'applied' | 'dismissed' | 'failed' | 'undone' | 'cancelled' | 'queued'
 export type InboxItem = {

@@ -192,3 +192,67 @@ func TestWeekStart(t *testing.T) {
 		t.Fatalf("WeekStart(Monday) = %s", got)
 	}
 }
+
+func TestProposedTaskCountsTowardItsTarget(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStore(t)
+	id, _ := s.CreateInbox(ctx, "plan my evening")
+
+	for _, bad := range []Action{
+		{Type: "add_task", Summary: "x", Title: "x", MetricKey: "nope"},
+		{Type: "add_task", Summary: "x", Title: "x", MetricAmount: 2},
+		{Type: "add_task", Summary: "x", Title: "x", MetricKey: "dsa", MetricAmount: -1},
+	} {
+		if err := s.Propose(ctx, id, "because", []Action{bad}); err == nil {
+			t.Errorf("should refuse %+v", bad)
+		}
+	}
+
+	err := s.Propose(ctx, id, "Two problems fit before dinner.", []Action{
+		{Type: "add_task", Summary: "Add NeetCode revision", Title: "NeetCode revision: 2 problems", MetricKey: "dsa", MetricAmount: 2},
+		{Type: "add_task", Summary: "Add a follow-up", Title: "Follow up with Acme", MetricKey: "apps"}, // amount defaults to 1
+		{Type: "add_task", Summary: "Add a walk", Title: "Evening walk"},                                // counts toward nothing
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.ApplyInbox(ctx, id, []int{0, 1, 2}); err != nil {
+		t.Fatal(err)
+	}
+	tasks, _ := s.TasksOn(ctx, s.Today())
+	for _, tk := range tasks {
+		if err := s.SetTaskDone(ctx, tk.ID, true); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// The seed's two tasks add dsa 1 and apps 1; the proposals add dsa 2 and apps 1.
+	if got := targetValue(t, s, "dsa"); got != 1+2 {
+		t.Errorf("dsa = %v, want 3", got)
+	}
+	if got := targetValue(t, s, "apps"); got != 1+1 {
+		t.Errorf("apps = %v, want 2 (seed 1 + default amount 1)", got)
+	}
+	for _, tk := range tasks {
+		if tk.Title == "NeetCode revision: 2 problems" {
+			s.SetTaskDone(ctx, tk.ID, false)
+		}
+	}
+	if got := targetValue(t, s, "dsa"); got != 1 {
+		t.Errorf("unticking should take the 2 back off: dsa = %v", got)
+	}
+}
+
+func targetValue(t *testing.T, s *Store, key string) float64 {
+	t.Helper()
+	tg, err := s.TargetsThisWeek(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, x := range tg {
+		if x.Key == key {
+			return x.Value
+		}
+	}
+	t.Fatalf("no target %q", key)
+	return 0
+}

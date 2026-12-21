@@ -328,7 +328,7 @@ The user wrote:
 
 Do this:
 1. Call get_today, get_pipeline and get_goals to see the current plan, applications and weekly progress.
-2. Decide which changes would help, following the planner context in your system prompt.
+2. Decide which changes would help, following the planner context in your system prompt. When you add a task that a weekly target measures, set its metric_key and metric_amount so ticking it counts toward the week.
 3. Call propose_changes exactly once with inbox_id=%d, a one- or two-sentence rationale that names the trade-off, and the actions (an empty list is fine if nothing should change).
 Do not use any other tools and do not claim anything was changed: the user reviews and applies your proposal.
 Reply with one short sentence after calling propose_changes.`,

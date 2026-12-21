@@ -22,6 +22,9 @@ type Action struct {
 	EstMin   int    `json:"est_min,omitempty"`
 	PlanDate string `json:"plan_date,omitempty"`
 	First    bool   `json:"first,omitempty"`
+	// add_task: the weekly target the task counts toward when ticked, and by how much (default 1).
+	MetricKey    string  `json:"metric_key,omitempty"`
+	MetricAmount float64 `json:"metric_amount,omitempty"`
 
 	ApplicationID int64   `json:"application_id,omitempty"`
 	Company       string  `json:"company,omitempty"`
@@ -53,6 +56,15 @@ func (s *Store) Validate(ctx context.Context, a Action) error {
 		}
 		if a.PlanDate != "" && !validDate(a.PlanDate) {
 			return fmt.Errorf("bad plan_date %q", a.PlanDate)
+		}
+		if a.MetricKey == "" && a.MetricAmount != 0 {
+			return errors.New("add_task: metric_amount needs metric_key")
+		}
+		if a.MetricKey != "" && !s.TargetExists(ctx, a.MetricKey) {
+			return fmt.Errorf("add_task: unknown target %q (use a key from get_goals)", a.MetricKey)
+		}
+		if a.MetricAmount < 0 {
+			return errors.New("add_task: metric_amount can't be negative")
 		}
 	case "move_task":
 		if !validDate(a.PlanDate) {
@@ -109,7 +121,12 @@ type undoOp struct {
 func (s *Store) applyOne(ctx context.Context, tx *sql.Tx, a Action) (undoOp, error) {
 	switch a.Type {
 	case "add_task":
-		id, err := s.AddTask(ctx, tx, NewTask{PlanDate: a.PlanDate, Title: a.Title, Area: a.Area, Why: a.Why, EstMin: a.EstMin, First: a.First})
+		amount := a.MetricAmount
+		if a.MetricKey != "" && amount == 0 {
+			amount = 1
+		}
+		id, err := s.AddTask(ctx, tx, NewTask{PlanDate: a.PlanDate, Title: a.Title, Area: a.Area, Why: a.Why, EstMin: a.EstMin, First: a.First,
+			MetricKey: a.MetricKey, MetricAmount: amount})
 		return undoOp{Kind: "delete_task", ID: id}, err
 	case "move_task":
 		before, err := s.TaskByID(ctx, tx, a.TaskID)

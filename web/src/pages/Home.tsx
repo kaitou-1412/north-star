@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { api, type Home as HomeData, type InboxItem } from '../api'
+import { api, type Home as HomeData, type InboxItem, type TargetPace } from '../api'
 import { CopyButton, Link, Ring, SectionError, Skeleton, Toast, WarnIcon, fmtMin, useData, useOnline, useToast, type ToastState } from '../ui'
 
 const targetColors = [
@@ -48,7 +48,7 @@ export default function Home() {
       <div className="stack">
         <NextUp h={h} disabled={disabled} act={act} refresh={refresh} />
         <Toast toast={toast} onDone={() => show(null)} where="home" />
-        <TellClaude initial={h.inbox} onChanged={refresh} online={online} />
+        <TellClaude initial={h.inbox} onChanged={refresh} online={online} targets={h.targets} />
         {actionError && <p className="hint error" role="alert">{actionError}</p>}
       </div>
 
@@ -213,7 +213,7 @@ function failCopy(it: InboxItem, resetLabel: string): FailCopy {
   return { title: 'Claude couldn’t finish', body: `${it.error ? 'Claude Code stopped with: “' + it.error + '” ' : ''}Nothing was changed, and your note is still in the box.`, action: 'again', log: true }
 }
 
-function TellClaude({ initial, onChanged, online }: { initial: InboxItem | null; onChanged: () => Promise<void>; online: boolean }) {
+function TellClaude({ initial, onChanged, online, targets }: { initial: InboxItem | null; onChanged: () => Promise<void>; online: boolean; targets: TargetPace[] }) {
   const [note, setNote] = useState(initial && ['failed', 'queued'].includes(initial.status) ? initial.note : '')
   const [item, setItem] = useState<InboxItem | null>(initial)
   const [picks, setPicks] = useState<boolean[]>([])
@@ -388,7 +388,12 @@ function TellClaude({ initial, onChanged, online }: { initial: InboxItem | null;
               {proposals.map((p, i) => (
                 <label key={i} className="proposal-item">
                   <input type="checkbox" checked={picks[i] ?? true} onChange={() => setPicks(picks.map((v, j) => (j === i ? !v : v)))} />
-                  <span style={{ fontSize: 15 }}>{p.summary}</span>
+                  <span className="proposal-text">
+                    <span style={{ fontSize: 15 }}>{p.summary}</span>
+                    {p.type === 'add_task' && p.metric_key && (
+                      <span className="meta">Counts toward {targets.find((t) => t.key === p.metric_key)?.label ?? p.metric_key} +{fmt(p.metric_amount || 1)} when ticked</span>
+                    )}
+                  </span>
                 </label>
               ))}
             </div>

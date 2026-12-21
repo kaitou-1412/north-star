@@ -71,6 +71,8 @@ var actionSchema = map[string]any{
 		"est_min":        map[string]any{"type": "integer", "description": "add_task: estimated minutes."},
 		"plan_date":      str("add_task (default today) or move_task: YYYY-MM-DD."),
 		"first":          map[string]any{"type": "boolean", "description": "add_task: put it at the top of that day."},
+		"metric_key":     str("add_task: the weekly target this task counts toward when the user ticks it, a target key from get_goals (for example dsa, design, apps, project). Set it whenever the task is work a target measures, so the week's progress moves by itself; omit it for anything else."),
+		"metric_amount":  map[string]any{"type": "number", "description": "add_task with metric_key: how much ticking it adds, in the target's unit (problems, answers, applications or follow-ups, hours). Default 1."},
 		"application_id": map[string]any{"type": "integer", "description": "update_application: id from get_pipeline."},
 		"company":        str("add_application: company name."),
 		"role":           str("add_application or update_application: role title."),
