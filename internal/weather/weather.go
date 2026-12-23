@@ -64,6 +64,10 @@ type apiResp struct {
 
 // Get returns today's forecast at (lat, lon), from cache when fresh. now is the local time.
 func (c *Client) Get(ctx context.Context, lat, lon float64, now time.Time) (Forecast, error) {
+	// Drop the monotonic reading so the cache age is wall-clock time. On macOS the monotonic
+	// clock stops while the machine sleeps, so after a night asleep a reading from the
+	// afternoon would still look minutes old and Home would show the afternoon's weather.
+	now = now.Round(0)
 	lat, lon = Round2(lat), Round2(lon)
 	key := fmt.Sprintf("%.2f,%.2f", lat, lon)
 	ttl := c.TTL
