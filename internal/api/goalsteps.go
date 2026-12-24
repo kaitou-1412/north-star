@@ -4,7 +4,6 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"os"
 	"path/filepath"
 	"strings"
 
@@ -12,12 +11,11 @@ import (
 
 	"github.com/kaitou-1412/north-star/internal/app"
 	"github.com/kaitou-1412/north-star/internal/plan"
-	"github.com/kaitou-1412/north-star/internal/prep"
 	"github.com/kaitou-1412/north-star/internal/store"
 )
 
-// goalRoutes: every page's next step can go into today; projects and prep answers
-// write back to their Markdown files, which stay the only record.
+// goalRoutes: every page's next step can go into today; projects
+// write back to their PLAN.md, which stays the only record.
 func (s *Server) goalRoutes(r chi.Router) {
 	r.Get("/projects", s.projects)
 	r.Post("/projects", s.addProject)
@@ -27,8 +25,6 @@ func (s *Server) goalRoutes(r chi.Router) {
 	r.Post("/backlog/pull", s.pullStep)
 	r.Delete("/tasks/{id}", s.deleteTask)
 	r.Post("/applications/{id}/today", s.applicationToday)
-	r.Post("/prep/today", s.prepToday)
-	r.Post("/prep/fill", s.prepFill)
 	r.Post("/learning/{key}/today", s.learningToday)
 	r.Post("/learning/{key}/project", s.learningProject)
 	r.Get("/unlock", s.unlock)
@@ -170,63 +166,6 @@ func (s *Server) applicationToday(w http.ResponseWriter, r *http.Request) {
 	tid, err := s.Store.AddTask(r.Context(), s.Store.DB, store.NewTask{Title: a.Company + ": " + next, Area: "Career · Applications",
 		Why: "From Needs you", EstMin: 10, MetricKey: "apps", MetricAmount: 1, Source: fmt.Sprintf("app:%d", a.ID)})
 	s.added(w, tid, err)
-}
-
-func (s *Server) prepToday(w http.ResponseWriter, r *http.Request) {
-	var b struct {
-		EntryID string `json:"entry_id"`
-		Title   string `json:"title"`
-	}
-	if err := decode(r, &b); err != nil || b.EntryID == "" || b.Title == "" {
-		s.fail(w, http.StatusBadRequest, errors.New("entry_id and title are required"))
-		return
-	}
-	id, err := s.Store.AddTask(r.Context(), s.Store.DB, store.NewTask{Title: "Answer out loud: " + b.Title, Area: "Career · Interview prep",
-		Why: "From Interview prep", EstMin: 20, Source: "prep:" + b.EntryID})
-	s.added(w, id, err)
-}
-
-// prepFill writes your words into the prep file in place of one **[…]** blank.
-func (s *Server) prepFill(w http.ResponseWriter, r *http.Request) {
-	var b struct {
-		EntryID     string `json:"entry_id"`
-		Placeholder string `json:"placeholder"`
-		Text        string `json:"text"`
-	}
-	if err := decode(r, &b); err != nil || b.EntryID == "" || b.Placeholder == "" {
-		s.fail(w, http.StatusBadRequest, errors.New("entry_id and placeholder are required"))
-		return
-	}
-	path, _ := s.Store.Setting(r.Context(), "prep_file", "")
-	raw, err := os.ReadFile(path)
-	if err != nil {
-		s.fail(w, http.StatusBadRequest, fmt.Errorf("couldn't read your prep file at %s", path))
-		return
-	}
-	var title string
-	for _, bl := range prep.Blanks(prep.Parse(string(raw))) {
-		if bl.ID == b.EntryID {
-			title = bl.Title
-		}
-	}
-	if title == "" {
-		s.fail(w, http.StatusConflict, prep.ErrBlankGone)
-		return
-	}
-	out, err := prep.FillIn(string(raw), title, b.Placeholder, b.Text)
-	if err != nil {
-		code := http.StatusBadRequest
-		if errors.Is(err, prep.ErrBlankGone) {
-			code = http.StatusConflict
-		}
-		s.fail(w, code, err)
-		return
-	}
-	if err := plan.WriteAtomic(path, []byte(out)); err != nil {
-		s.fail(w, http.StatusInternalServerError, err)
-		return
-	}
-	s.ok(w, nil)
 }
 
 func (s *Server) learningItem(w http.ResponseWriter, r *http.Request) (store.LearningItem, bool) {

@@ -243,12 +243,3 @@ func writeAtomic(path string, data []byte, perm os.FileMode) error {
 	}
 	return os.Rename(name, path)
 }
-
-// WriteAtomic replaces path's contents in one step (used for other Markdown files the app edits).
-func WriteAtomic(path string, data []byte) error {
-	perm := os.FileMode(0o644)
-	if info, err := os.Stat(path); err == nil {
-		perm = info.Mode().Perm()
-	}
-	return writeAtomic(path, data, perm)
-}

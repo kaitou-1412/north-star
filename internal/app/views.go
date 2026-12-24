@@ -19,8 +19,10 @@ type HomeTask struct {
 	store.Task
 	IsNext bool   `json:"is_next"`
 	Est    string `json:"est"`
-	Goal   string `json:"goal"`  // the goal it moves
-	Moves  string `json:"moves"` // what it moves, e.g. "DSA problems +2"
+	Goal   string `json:"goal"`            // the goal it moves
+	Moves  string `json:"moves"`           // what it moves, e.g. "DSA problems +2"
+	Topic  string `json:"topic,omitempty"` // practice tasks: what to practise today
+	Ask    string `json:"ask,omitempty"`   // practice tasks: the prompt to paste to Claude
 }
 
 // Home is everything the Home screen needs.
@@ -229,8 +231,13 @@ func BuildHome(ctx context.Context, s *store.Store, files *PrepFiles) (Home, err
 		ht := HomeTask{Task: t, Est: FormatMinutes(t.EstMin), IsNext: next != nil && t.ID == next.ID}
 		ht.Goal, ht.Moves = taskGoal(t, names, labels)
 		h.Tasks = append(h.Tasks, ht)
-		if ht.IsNext {
-			cp := ht
+	}
+	// Without a prep file the tasks simply have no topic.
+	bank, _ := BuildPrep(ctx, s, files)
+	practiceFor(bank, h.Tasks)
+	for i := range h.Tasks {
+		if h.Tasks[i].IsNext {
+			cp := h.Tasks[i]
 			h.Next = &cp
 		}
 	}
@@ -356,6 +363,9 @@ type GoalView struct {
 	Segments   []string     `json:"segments"` // proof: one status per item, done first
 }
 
+// driverHref is where on Career a weekly target's work shows; the rest is on Home.
+var driverHref = map[string]string{"apps": "#pipe-h", "design": "#prep-h"}
+
 // GoalDriver is one thing that moves a goal, with its current count.
 type GoalDriver struct {
 	Label string  `json:"label"`
@@ -396,45 +406,6 @@ func goalWhen(target string, now time.Time) string {
 		s += " · " + plural(days/7, "week left", "weeks left")
 	}
 	return s
-}
-
-// LearningNext names the next action on a learning path: ship proof first,
-// then keep going, then start the next item.
-func LearningNext(items []store.LearningItem) string {
-	for _, it := range items {
-		if it.Status == "proof" {
-			p := it.Project
-			if p != "" {
-				p = strings.ToLower(p[:1]) + p[1:]
-			}
-			return "Ship the proof for " + it.Title + ": " + p + "."
-		}
-	}
-	for _, it := range items {
-		if it.Status == "learning" {
-			return "Keep going with " + it.Title + "."
-		}
-	}
-	for _, it := range items {
-		if it.Status == "planned" {
-			return "Start " + it.Title + "."
-		}
-	}
-	if len(items) == 0 {
-		return "Add the courses and books for this path."
-	}
-	return "Every item is proven. Time to pick the next path."
-}
-
-// LearningSegments orders item statuses done, proof, learning, planned for the progress bar.
-func LearningSegments(items []store.LearningItem) []string {
-	rank := map[string]int{"done": 0, "proof": 1, "learning": 2, "planned": 3}
-	out := make([]string, 0, len(items))
-	for _, it := range items {
-		out = append(out, it.Status)
-	}
-	sort.SliceStable(out, func(i, j int) bool { return rank[out[i]] < rank[out[j]] })
-	return out
 }
 
 // BuildCareer assembles the Career screen.
@@ -495,7 +466,7 @@ func BuildCareer(ctx context.Context, s *store.Store, files *PrepFiles) (Career,
 			if n[1] == 0 {
 				v.Total = m.Total
 			}
-			v.SourceText = "Counts Got it answers in Interview prep"
+			v.SourceText = "Counts sessions with Claude that held up"
 		case "fixed":
 			v.SourceText = "Finished"
 			if m.Value < m.Total {
@@ -512,6 +483,21 @@ func BuildCareer(ctx context.Context, s *store.Store, files *PrepFiles) (Career,
 			}
 		}
 		c.Milestones = append(c.Milestones, v)
+	}
+	if prepAll > 0 {
+		src := "Every question, practised with Claude"
+		if bank, err := BuildPrep(ctx, s, files); err == nil && bank.DueCount > 0 {
+			src += fmt.Sprintf(" · %d due now", bank.DueCount)
+		}
+		// Right after the milestones it sums up, before mocks and projects.
+		at := 0
+		for i, m := range c.Milestones {
+			if m.Kind == "prep" {
+				at = i + 1
+			}
+		}
+		all := MilestoneView{Milestone: store.Milestone{ID: -1, Label: "Prep questions, confident", Value: float64(prepGot), Total: float64(prepAll), Kind: "prep"}, SourceText: src}
+		c.Milestones = append(c.Milestones[:at], append([]MilestoneView{all}, c.Milestones[at:]...)...)
 	}
 	sent, replied := 0, 0
 	for _, a := range append(append([]store.Application{}, apps...), closed...) {
@@ -545,19 +531,18 @@ func BuildCareer(ctx context.Context, s *store.Store, files *PrepFiles) (Career,
 				gv.StageIndex = max(gv.StageIndex, stageIndex(a.Stage))
 			}
 			for _, t := range tg {
-				gv.Drivers = append(gv.Drivers, GoalDriver{Label: t.Label, Value: t.Value, Of: t.Goal, Href: "/", Note: "this week"})
+				gv.Drivers = append(gv.Drivers, GoalDriver{Label: t.Label, Value: t.Value, Of: t.Goal, Href: orDefault(driverHref[t.Key], "/"), Note: "this week"})
 			}
 			if prepAll > 0 {
-				gv.Drivers = append(gv.Drivers, GoalDriver{Label: "Interview prep, confident", Value: float64(prepGot), Of: float64(prepAll), Href: "/prep"})
+				gv.Drivers = append(gv.Drivers, GoalDriver{Label: "Prep questions, confident", Value: float64(prepGot), Of: float64(prepAll), Href: "#prep-h"})
 			}
-			gv.Next = "Nothing waiting on you. Practise a due question or add an application."
+			gv.Next = "Nothing waiting on you. Practise a due question with Claude or add an application."
 			gv.NextHref = "#needs-h"
 		case "proof":
 			items, err := s.Learning(ctx, g.Key)
 			if err != nil {
 				return Career{}, err
 			}
-			courses, books := [2]int{}, [2]int{}
 			for _, it := range items {
 				switch it.Status {
 				case "done":
@@ -567,20 +552,13 @@ func BuildCareer(ctx context.Context, s *store.Store, files *PrepFiles) (Career,
 				case "learning":
 					gv.Learning++
 				}
-				p := &books
-				if it.Kind == "course" {
-					p = &courses
-				}
-				p[1]++
-				if it.Status == "done" {
-					p[0]++
-				}
 			}
 			gv.Total = len(items)
 			gv.Segments = LearningSegments(items)
-			gv.Drivers = append(gv.Drivers,
-				GoalDriver{Label: "Courses, proven", Value: float64(courses[0]), Of: float64(courses[1]), Href: "/ai"},
-				GoalDriver{Label: "Books, proven", Value: float64(books[0]), Of: float64(books[1]), Href: "/ai"})
+			gv.When = LearningState(items)
+			for _, ph := range LearningPhases(items) {
+				gv.Drivers = append(gv.Drivers, GoalDriver{Label: ph.Short + ", proven", Value: float64(ph.Proven), Of: float64(len(ph.Items)), Href: "/ai"})
+			}
 			gv.Next = LearningNext(items)
 			gv.NextHref = "/ai"
 		}

@@ -21,7 +21,7 @@ export default function AI() {
     if (error) return <div className="page"><SectionError what="the AI engineering path" error={error} retry={refresh} /></div>
     return <div className="page">{slow && <Skeleton blocks={3} />}</div>
   }
-  const { goal, items, next, segments } = data
+  const { goal, items, phases, state, next, segments } = data
   if (!goal) {
     return (
       <div className="page">
@@ -32,13 +32,8 @@ export default function AI() {
   }
   const count = (s: string) => items.filter((i) => i.status === s).length
   const done = count('done')
-  const started = items.some((i) => i.status === 'learning' || (i.kind === 'course' && i.status !== 'planned'))
-  const upNext = items.find((i) => i.status === 'proof') ?? items.find((i) => i.status === 'learning') ?? items.find((i) => i.status === 'planned')
-  const courses = items.filter((i) => i.kind === 'course')
-  const books = items.filter((i) => i.kind === 'book')
-  const proven = (l: LearningItem[]) => `${l.filter((i) => i.status === 'done').length} of ${l.length} proven`
-  const booksProof = books.filter((i) => i.status === 'proof').length
-
+  // The path's order decides what's next: the first item without proof.
+  const upNext = items.find((i) => i.status !== 'done')
   const setState = async (it: LearningItem, s: LearningState, text: string) => {
     setBusy(true)
     setErr('')
@@ -56,7 +51,8 @@ export default function AI() {
     }
   }
 
-  const row = (it: LearningItem, i: number) => {
+  const row = (it: LearningItem, n: string) => {
+    const main = upNext?.key === it.key ? 'pill primary small' : 'pill secondary small'
     const chip = {
       planned: ['Not started', 'gray'],
       learning: [it.kind === 'book' ? 'Reading' : 'Studying', 'blue'],
@@ -67,23 +63,23 @@ export default function AI() {
     return (
       <div key={it.key} className="ai-row">
         <div className="ai-main">
-          <span className={'ai-num' + (it.status === 'done' ? ' done' : '')} aria-hidden="true">{i + 1}</span>
+          <span className={'ai-num' + (it.status === 'done' ? ' done' : '')} aria-hidden="true">{it.status === 'done' ? '✓' : n}</span>
           <div className="ai-text">
             <div style={{ display: 'flex', alignItems: 'baseline', gap: 8, flexWrap: 'wrap' }}>
               <span className="title3">{it.title}</span>
               {upNext?.key === it.key && <span className="chip blue">Up next</span>}
             </div>
-            <span className="by">{it.authors}</span>
+            <span className="by">{it.kind === 'book' ? 'Book' : 'Course'} · {it.authors}</span>
             <span className="proof"><b>Proof:</b> {it.project}{projectOf(it.key) && <> · <Link href={`/projects/${encodeURIComponent(projectOf(it.key)!.key)}`}>Open project</Link></>}</span>
             <span className="det">{it.details}</span>
           </div>
           <div className="ai-side">
             <span className={'chip ' + chip[1]}>{chip[0]}</span>
-            {it.status === 'planned' && <button type="button" className="pill secondary small" disabled={disabled}
+            {it.status === 'planned' && <button type="button" className={main} disabled={disabled}
               onClick={() => setState(it, { status: 'learning', finished_at: '', proof_url: '', proof_kind: '' }, `Started ${it.title}.`)}>Start</button>}
-            {it.status === 'learning' && <button type="button" className="pill secondary small" disabled={disabled}
+            {it.status === 'learning' && <button type="button" className={main} disabled={disabled}
               onClick={() => setState(it, { status: 'proof', finished_at: '', proof_url: '', proof_kind: '' }, `${it.title} moved to Proof needed.`)}>{it.kind === 'book' ? 'Finished reading' : 'Finished course'}</button>}
-            {it.status === 'proof' && proofFor !== it.key && <button type="button" className="pill primary small" disabled={disabled}
+            {it.status === 'proof' && proofFor !== it.key && <button type="button" className={main} disabled={disabled}
               onClick={() => { setProofFor(it.key); setUrl(''); setKind('project') }}>Add proof</button>}
             {it.status === 'learning' && <button type="button" className="link-btn small" disabled={disabled} onClick={async () => {
               try {
@@ -125,7 +121,7 @@ export default function AI() {
       <header className="stack" style={{ gap: 6 }}>
         <p className="eyebrow">Career</p>
         <h1 className="title">AI engineering</h1>
-        <p className="lede">Goal: {goal.detail.split('. A course')[0].replace(/^./, (c) => c.toLowerCase())}. Courses first, then books. {started ? 'In progress.' : 'Not started yet: it begins when you press Start on the first course.'}</p>
+        <p className="lede">Goal: {goal.detail.split('. A course')[0].replace(/^./, (c) => c.toLowerCase())}. Books first, because they go straight to the models behind those tools. {state === 'Not started' && upNext ? `Not started yet: it begins when you press Start on ${upNext.title}.` : 'In progress.'}</p>
       </header>
 
       <section aria-label="Progress" className="card" style={{ padding: '24px 28px', display: 'flex', flexDirection: 'column', gap: 16 }}>
@@ -144,34 +140,25 @@ export default function AI() {
           style={{ gridTemplateColumns: `repeat(${Math.max(1, items.length)}, minmax(0, 1fr))` }}>
           {segments.map((s, i) => <span key={i} className={s} style={{ height: 8, borderRadius: 4 }} />)}
         </div>
-        {(() => {
-          const proofItem = items.find((i) => i.status === 'proof')
-          const proj = proofItem ? projectOf(proofItem.key) : undefined
-          return proj
-            ? <Link href={`/projects/${encodeURIComponent(proj.key)}`} className="next-line"><span className="small-label">Next</span><span className="text">{next}</span></Link>
-            : <div className="next-line"><span className="small-label">Next</span><span className="text">{next}</span></div>
-        })()}
+        <Link href={upNext?.status === 'proof' && projectOf(upNext.key) ? `/projects/${encodeURIComponent(projectOf(upNext.key)!.key)}` : `#phase-${Math.max(0, phases.findIndex((p) => p.key === upNext?.phase))}`} className="next-line">
+          <span className="small-label">Next</span><span className="text">{next}</span>
+        </Link>
         <p className="meta" style={{ margin: 0, lineHeight: 1.5 }}>Done means shown. Finishing the last lesson or chapter moves an item to Proof needed; it counts only when its project or blog post is public.</p>
       </section>
 
       <Toast toast={toast} onDone={() => show(null)} />
       {err && <p className="hint error" role="alert" style={{ padding: 0 }}>{err}</p>}
 
-      <section aria-labelledby="courses-h" className="stack">
-        <div className="section-head">
-          <h2 id="courses-h" className="section">1 · Courses, the traditional route</h2>
-          <span className="meta">{proven(courses)}</span>
-        </div>
-        <div className="card list">{courses.map(row)}</div>
-      </section>
-
-      <section aria-labelledby="books-h" className="stack">
-        <div className="section-head">
-          <h2 id="books-h" className="section">2 · AI engineering books</h2>
-          <span className="meta">{proven(books)}{booksProof ? ` · ${booksProof} ${booksProof === 1 ? 'needs' : 'need'} proof` : ''}</span>
-        </div>
-        <div className="card list">{books.map(row)}</div>
-      </section>
+      {phases.map((p, i) => (
+        <section key={p.key} aria-labelledby={'phase-' + i} className="stack">
+          <div className="section-head">
+            <h2 id={'phase-' + i} className="section">{i + 1} · {p.title}</h2>
+            <span className="meta">{p.proven} of {p.items.length} proven</span>
+          </div>
+          {p.note && <p className="meta" style={{ margin: '-6px 0 0', padding: '0 4px', fontSize: 14, lineHeight: 1.5 }}>{p.note}</p>}
+          <div className="card list">{p.items.map((it, n) => row(it, p.key === 'path' ? String(n + 1) : '•'))}</div>
+        </section>
+      ))}
     </div>
   )
 }

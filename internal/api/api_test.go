@@ -134,8 +134,6 @@ func TestBadInputIsRejected(t *testing.T) {
 		{"POST", "/api/day-time", `{"adjust_min":99999}`},
 		{"POST", "/api/day-time", `{"stop_by":"25:99"}`},
 		{"POST", "/api/metrics", `{"key":"nope","value":1}`},
-		{"POST", "/api/prep/reviews", `{"entry_id":"q1","rating":"meh"}`},
-		{"POST", "/api/prep/practice", `{}`},
 		{"PUT", "/api/learning/b1", `{"status":"weird"}`},
 		{"POST", "/api/inbox", `{"note":"   "}`},
 		{"POST", "/api/inbox", `{"note":"` + strings.Repeat("x", 2<<20) + `"}`}, // over the 1 MiB body limit
@@ -252,31 +250,8 @@ func TestMetricsAndMilestones(t *testing.T) {
 	}
 }
 
-func TestReviewsAndLearning(t *testing.T) {
+func TestLearning(t *testing.T) {
 	s, h := newServer(t)
-	var rv struct {
-		ID    int64  `json:"id"`
-		DueOn string `json:"due_on"`
-	}
-	if code := do(t, h, "POST", "/api/prep/reviews", `{"entry_id":"q1","rating":"shaky"}`, &rv); code != 200 || rv.ID == 0 {
-		t.Fatalf("review: %d %+v", code, rv)
-	}
-	if rv.DueOn != "2026-01-08" {
-		t.Errorf("shaky comes back in 3 days, got %s", rv.DueOn)
-	}
-	if code := do(t, h, "DELETE", "/api/prep/reviews/"+itoa(rv.ID), "", nil); code != 200 {
-		t.Errorf("undo review: %d", code)
-	}
-	if code := do(t, h, "POST", "/api/prep/practice", `{"entry_id":"lld","item":"Parking lot","done":true}`, nil); code != 200 {
-		t.Errorf("practice: %d", code)
-	}
-
-	// Without a prep file the page still loads and says why.
-	var p map[string]any
-	if code := do(t, h, "GET", "/api/prep", "", &p); code != 200 || p["error"] == nil {
-		t.Errorf("prep without a file: %d %v", code, p)
-	}
-
 	var ai map[string]any
 	do(t, h, "GET", "/api/ai", "", &ai)
 	if ai["goal"] != nil {

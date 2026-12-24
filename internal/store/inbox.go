@@ -12,7 +12,7 @@ import (
 
 // Action is one change Claude proposes. Only Apply turns it into a write.
 type Action struct {
-	Type    string `json:"type"`    // add_task | move_task | complete_task | update_application | add_application | log_metric
+	Type    string `json:"type"`    // add_task | move_task | complete_task | update_application | add_application | log_metric | rate_question
 	Summary string `json:"summary"` // one line shown to the user
 
 	TaskID   int64  `json:"task_id,omitempty"`
@@ -37,6 +37,11 @@ type Action struct {
 	Key   string  `json:"key,omitempty"`
 	Value float64 `json:"value,omitempty"`
 	Date  string  `json:"date,omitempty"`
+
+	// rate_question: how one prep question went.
+	EntryID string `json:"entry_id,omitempty"`
+	Rating  string `json:"rating,omitempty"` // again | shaky | got
+	Gap     string `json:"gap,omitempty"`
 }
 
 func validDate(d string) bool {
@@ -104,6 +109,13 @@ func (s *Store) Validate(ctx context.Context, a Action) error {
 		if a.Value == 0 {
 			return errors.New("log_metric needs a non-zero value")
 		}
+	case "rate_question":
+		if a.EntryID == "" {
+			return errors.New("rate_question needs entry_id")
+		}
+		if _, ok := Interval[a.Rating]; !ok {
+			return fmt.Errorf("rate_question: unknown rating %q (again, shaky or got)", a.Rating)
+		}
 	default:
 		return fmt.Errorf("unknown action type %q", a.Type)
 	}
@@ -112,7 +124,7 @@ func (s *Store) Validate(ctx context.Context, a Action) error {
 
 // undoOp reverses one applied action.
 type undoOp struct {
-	Kind string       `json:"kind"` // delete_task | restore_task | undone_task | delete_app | restore_app | delete_metric
+	Kind string       `json:"kind"` // delete_task | restore_task | undone_task | delete_app | restore_app | delete_metric | delete_review
 	ID   int64        `json:"id"`
 	Task *Task        `json:"task,omitempty"`
 	App  *Application `json:"app,omitempty"`
@@ -185,6 +197,9 @@ func (s *Store) applyOne(ctx context.Context, tx *sql.Tx, a Action) (undoOp, err
 	case "log_metric":
 		id, err := s.LogMetric(ctx, tx, a.Key, a.Value, a.Date, "claude")
 		return undoOp{Kind: "delete_metric", ID: id}, err
+	case "rate_question":
+		r, err := s.AddReview(ctx, tx, a.EntryID, a.Rating, a.Gap)
+		return undoOp{Kind: "delete_review", ID: r.ID}, err
 	}
 	return undoOp{}, fmt.Errorf("unknown action type %q", a.Type)
 }
@@ -208,6 +223,9 @@ func (s *Store) undoOne(ctx context.Context, tx *sql.Tx, u undoOp) error {
 		return s.SaveApplication(ctx, tx, *u.App)
 	case "delete_metric":
 		_, err := tx.ExecContext(ctx, `DELETE FROM metrics WHERE id = ?`, u.ID)
+		return err
+	case "delete_review": // the rating before it, if any, counts again
+		_, err := tx.ExecContext(ctx, `DELETE FROM prep_reviews WHERE id = ?`, u.ID)
 		return err
 	}
 	return fmt.Errorf("unknown undo kind %q", u.Kind)
@@ -319,6 +337,8 @@ func touched(undoJSON string) []string {
 			out = append(out, fmt.Sprintf("app:%d", o.ID))
 		case "delete_metric":
 			out = append(out, fmt.Sprintf("metric:%d", o.ID))
+		case "delete_review":
+			out = append(out, fmt.Sprintf("review:%d", o.ID))
 		}
 	}
 	return out

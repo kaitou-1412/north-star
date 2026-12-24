@@ -6,10 +6,9 @@ A personal, local-only dashboard that answers one question every morning: **what
 - **Tell Claude**: type what's going on ("low energy today", "the interview moved to Tuesday"). Claude Code reads your plan, pipeline and memory, then *proposes* changes. Nothing changes until you tick and apply them, and every apply can be undone.
 - **Career**: what needs you today, every application grouped by stage, prep progress, weekly routine.
 - **Career**: goals with honest measures, the actions that move them, an editable pipeline (add, edit, close with a reason, reopen), prep milestones and the weekly routine, which is the one copy Home and Claude read.
-- **Interview prep**: your prep markdown file, read live: due questions, ratings that schedule the next review, deep-dive questions one at a time, a recall timer and a practice checklist.
-- **AI engineering**: a learning path where a course or book counts as done only with a public project or blog post.
+- **Practice with Claude**: drills need follow-ups that react to your answer, so they happen in a Claude Code chat, not on a page. Home names today's topic (due first, then new) and copies the prompt; Claude reads your prep markdown file through `get_prep`, pushes back on what you say, then proposes the rating and a one-line gap for you to approve. Missed it comes back tomorrow, needed a push in 3 days, held up in 10.
+- **AI engineering**: a learning path in the order of your plan file, grouped by when to do things (`phase`: `path`, `read` or `later`), where a course or book counts as done only with a public project or blog post.
 - **Projects**: System and User facing projects, each a folder whose `PLAN.md` holds the progress (`# Phase`, `## Chapter`, and a `Done when` checklist). Ticking a box in the app writes `[x]` to that line, and edits in the file show up in the app; a line changed in the file is never overwritten.
-- **Interview prep, write-back**: answers that still hold a `**[…]**` placeholder are listed under *Fill in*; what you write replaces that placeholder in your prep file.
 - **Claude usage**: session and weekly limits, tokens used, and an estimate of how much more you can do before the limit resets. The Claude button on every page turns orange at 80% and red at 95%.
 
 Health and Finances are placeholders for later. Light and dark mode follow your Mac, a schedule, or a fixed choice (Appearance menu).
@@ -39,7 +38,7 @@ make build                                   # builds the UI and bin/north-star
 ./bin/north-star seed ~/.north-star/seed.json   # optional, once
 ./bin/north-star import ~/.north-star/plan.json  # optional: goals and a learning path
 ./bin/north-star config claude_cwd ~/path/where/you/usually/run/claude
-./bin/north-star config prep_file ~/path/to/interview-prep.md   # for the Interview prep page
+./bin/north-star config prep_file ~/path/to/interview-prep.md   # questions to practise with Claude
 ./bin/north-star serve                       # http://127.0.0.1:7474
 ```
 
@@ -77,7 +76,7 @@ Browser (React) ──HTTP──► north-star serve (Go API, serves the UI) ─
                                  │ MCP (stdio)
                                  ▼
                           north-star mcp: get_today, get_pipeline,
-                          get_goals, propose_changes (proposals only)
+                          get_goals, get_prep, propose_changes (proposals only)
 ```
 
 - One Go binary with modes: `serve`, `mcp`, `seed`, `config`, `statusline`.

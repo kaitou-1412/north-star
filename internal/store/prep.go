@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"fmt"
+	"strings"
 	"time"
 )
 
@@ -12,6 +13,7 @@ type Review struct {
 	EntryID string `json:"entry_id"`
 	Rating  string `json:"rating"` // again | shaky | got
 	At      string `json:"at"`     // RFC 3339
+	Gap     string `json:"gap"`    // what was missing, in a line
 }
 
 // Interval is how long each rating waits before the question is due again.
@@ -28,7 +30,7 @@ func (r Review) DueOn() string {
 
 // LatestReviews returns each question's most recent rating, keyed by entry id.
 func (s *Store) LatestReviews(ctx context.Context) (map[string]Review, error) {
-	rows, err := s.DB.QueryContext(ctx, `SELECT r.id, r.entry_id, r.rating, r.at FROM prep_reviews r
+	rows, err := s.DB.QueryContext(ctx, `SELECT r.id, r.entry_id, r.rating, r.at, r.gap FROM prep_reviews r
 		WHERE r.id = (SELECT MAX(id) FROM prep_reviews x WHERE x.entry_id = r.entry_id)`)
 	if err != nil {
 		return nil, err
@@ -37,7 +39,7 @@ func (s *Store) LatestReviews(ctx context.Context) (map[string]Review, error) {
 	out := map[string]Review{}
 	for rows.Next() {
 		var r Review
-		if err := rows.Scan(&r.ID, &r.EntryID, &r.Rating, &r.At); err != nil {
+		if err := rows.Scan(&r.ID, &r.EntryID, &r.Rating, &r.At, &r.Gap); err != nil {
 			return nil, err
 		}
 		out[r.EntryID] = r
@@ -46,55 +48,18 @@ func (s *Store) LatestReviews(ctx context.Context) (map[string]Review, error) {
 }
 
 // AddReview records a rating and returns it (its id is what Undo removes).
-func (s *Store) AddReview(ctx context.Context, entryID, rating string) (Review, error) {
+func (s *Store) AddReview(ctx context.Context, q querier, entryID, rating, gap string) (Review, error) {
 	if _, ok := Interval[rating]; !ok {
 		return Review{}, fmt.Errorf("unknown rating %q", rating)
 	}
 	if entryID == "" {
 		return Review{}, fmt.Errorf("entry id is required")
 	}
-	r := Review{EntryID: entryID, Rating: rating, At: s.stamp()}
-	res, err := s.DB.ExecContext(ctx, `INSERT INTO prep_reviews (entry_id, rating, at) VALUES (?, ?, ?)`, r.EntryID, r.Rating, r.At)
+	r := Review{EntryID: entryID, Rating: rating, At: s.stamp(), Gap: strings.TrimSpace(gap)}
+	res, err := q.ExecContext(ctx, `INSERT INTO prep_reviews (entry_id, rating, at, gap) VALUES (?, ?, ?, ?)`, r.EntryID, r.Rating, r.At, r.Gap)
 	if err != nil {
 		return r, err
 	}
 	r.ID, err = res.LastInsertId()
 	return r, err
-}
-
-// DeleteReview removes one rating (Undo). The previous rating, if any, becomes the latest again.
-func (s *Store) DeleteReview(ctx context.Context, id int64) error {
-	_, err := s.DB.ExecContext(ctx, `DELETE FROM prep_reviews WHERE id = ?`, id)
-	return err
-}
-
-// PracticeDone returns the practice items ticked for each practice entry.
-func (s *Store) PracticeDone(ctx context.Context) (map[string]map[string]bool, error) {
-	rows, err := s.DB.QueryContext(ctx, `SELECT entry_id, item FROM prep_practice`)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	out := map[string]map[string]bool{}
-	for rows.Next() {
-		var e, it string
-		if err := rows.Scan(&e, &it); err != nil {
-			return nil, err
-		}
-		if out[e] == nil {
-			out[e] = map[string]bool{}
-		}
-		out[e][it] = true
-	}
-	return out, rows.Err()
-}
-
-// SetPractice ticks or unticks one practice item.
-func (s *Store) SetPractice(ctx context.Context, entryID, item string, done bool) error {
-	if done {
-		_, err := s.DB.ExecContext(ctx, `INSERT INTO prep_practice (entry_id, item, done_at) VALUES (?, ?, ?) ON CONFLICT DO NOTHING`, entryID, item, s.stamp())
-		return err
-	}
-	_, err := s.DB.ExecContext(ctx, `DELETE FROM prep_practice WHERE entry_id = ? AND item = ?`, entryID, item)
-	return err
 }

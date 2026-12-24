@@ -238,7 +238,7 @@ function NextUp({ h, disabled, act, refresh, offered, onPull, onOther }: {
         {next ? (
           <>
             <p className="next-title">{next.title}</p>
-            <p className="next-meta">{[next.est, next.why || next.area].filter(Boolean).join(' · ')}</p>
+            <p className="next-meta">{[next.est, next.topic ? `Today: ${next.topic}` : next.why || next.area].filter(Boolean).join(' · ')}</p>
             <p className="moves"><span className="chip blue">{next.goal}</span>{next.moves}</p>
             {h.next_too_long && <p className="warn-text" style={{ margin: 0, fontSize: 14 }}>Longer than the time you have left today.</p>}
             <div className="btn-row" style={{ marginTop: 12 }}>
@@ -251,6 +251,7 @@ function NextUp({ h, disabled, act, refresh, offered, onPull, onOther }: {
                   undo: () => api.unskip(next.id, prev?.skipped_at ?? '').then(refresh),
                 })
               }}>Not now</button>
+              {next.ask && <CopyButton key={next.id} text={next.ask} label="Copy prompt for Claude" copied="Copied. Paste it to Claude" className="pill secondary" />}
             </div>
           </>
         ) : offered ? (
@@ -592,6 +593,7 @@ function TellClaude({ initial, onChanged, online, targets }: { initial: InboxIte
                   <input type="checkbox" checked={picks[i] ?? true} onChange={() => setPicks(picks.map((v, j) => (j === i ? !v : v)))} />
                   <span className="proposal-text">
                     <span style={{ fontSize: 15 }}>{p.summary}</span>
+                    {p.type === 'rate_question' && p.gap && <span className="meta">To work on: {p.gap}</span>}
                     {p.type === 'add_task' && p.metric_key && (
                       <span className="meta">Counts toward {targets.find((t) => t.key === p.metric_key)?.label ?? p.metric_key} +{fmt(p.metric_amount || 1)} when ticked</span>
                     )}

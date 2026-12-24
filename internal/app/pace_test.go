@@ -1,7 +1,6 @@
 package app
 
 import (
-	"strings"
 	"testing"
 	"time"
 
@@ -38,20 +37,6 @@ func TestDaysRoundTrip(t *testing.T) {
 		if got := store.DaysLabel(store.ParseDays(l)); got != l {
 			t.Errorf("%q -> %d -> %q", l, store.ParseDays(l), got)
 		}
-	}
-}
-
-func TestLearningNextPrefersProof(t *testing.T) {
-	items := []store.LearningItem{{Title: "A", Status: "learning"}, {Title: "B", Status: "proof", Project: "Key-value store"}, {Title: "C", Status: "planned"}}
-	if got := LearningNext(items); !strings.HasPrefix(got, "Ship the proof for B: key-value store") {
-		t.Errorf("next = %q", got)
-	}
-	items[1].Status = "done"
-	if got := LearningNext(items); got != "Keep going with A." {
-		t.Errorf("next = %q", got)
-	}
-	if segs := LearningSegments(items); segs[0] != "done" || segs[2] != "planned" {
-		t.Errorf("segments = %v", segs)
 	}
 }
 

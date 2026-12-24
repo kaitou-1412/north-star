@@ -71,10 +71,6 @@ func (s *Server) Routes() http.Handler {
 		r.Put("/routine", s.saveRoutine)
 		r.Post("/metrics", s.logMetric)
 		r.Delete("/metrics/{id}", s.deleteMetric)
-		r.Get("/prep", s.prep)
-		r.Post("/prep/reviews", s.addReview)
-		r.Delete("/prep/reviews/{id}", s.deleteReview)
-		r.Post("/prep/practice", s.setPractice)
 		r.Get("/ai", s.ai)
 		r.Put("/learning/{key}", s.setLearning)
 		r.Post("/inbox", s.createInbox)
@@ -359,54 +355,6 @@ func (s *Server) deleteMetric(w http.ResponseWriter, r *http.Request) {
 	s.ok(w, err)
 }
 
-func (s *Server) prep(w http.ResponseWriter, r *http.Request) {
-	p, err := app.BuildPrep(r.Context(), s.Store, s.Prep)
-	if err != nil {
-		writeJSON(w, http.StatusOK, map[string]any{"error": err.Error(), "path": p.Path})
-		return
-	}
-	writeJSON(w, http.StatusOK, p)
-}
-
-func (s *Server) addReview(w http.ResponseWriter, r *http.Request) {
-	var b struct {
-		EntryID string `json:"entry_id"`
-		Rating  string `json:"rating"`
-	}
-	if err := decode(r, &b); err != nil {
-		s.fail(w, http.StatusBadRequest, err)
-		return
-	}
-	rv, err := s.Store.AddReview(r.Context(), b.EntryID, b.Rating)
-	if err != nil {
-		s.fail(w, http.StatusBadRequest, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, map[string]any{"id": rv.ID, "due_on": rv.DueOn()})
-}
-
-func (s *Server) deleteReview(w http.ResponseWriter, r *http.Request) {
-	id, err := idParam(r)
-	if err != nil {
-		s.fail(w, http.StatusBadRequest, err)
-		return
-	}
-	s.ok(w, s.Store.DeleteReview(r.Context(), id))
-}
-
-func (s *Server) setPractice(w http.ResponseWriter, r *http.Request) {
-	var b struct {
-		EntryID string `json:"entry_id"`
-		Item    string `json:"item"`
-		Done    bool   `json:"done"`
-	}
-	if err := decode(r, &b); err != nil || b.EntryID == "" || b.Item == "" {
-		s.fail(w, http.StatusBadRequest, errors.New("entry_id and item are required"))
-		return
-	}
-	s.ok(w, s.Store.SetPractice(r.Context(), b.EntryID, b.Item, b.Done))
-}
-
 func (s *Server) ai(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	goals, err := s.Store.Goals(ctx)
@@ -430,7 +378,7 @@ func (s *Server) ai(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, http.StatusInternalServerError, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"goal": goal, "items": items, "next": app.LearningNext(items), "segments": app.LearningSegments(items)})
+	writeJSON(w, http.StatusOK, map[string]any{"goal": goal, "items": items, "phases": app.LearningPhases(items), "state": app.LearningState(items), "next": app.LearningNext(items), "segments": app.LearningSegments(items)})
 }
 
 func (s *Server) setLearning(w http.ResponseWriter, r *http.Request) {

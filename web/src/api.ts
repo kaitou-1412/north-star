@@ -15,6 +15,8 @@ export type Task = {
   goal: string
   moves: string
   source?: string
+  topic?: string // practice tasks: what to practise today
+  ask?: string // practice tasks: the prompt to paste to Claude
   metric_key?: string
   metric_amount?: number
 }
@@ -33,7 +35,6 @@ export type Project = {
   status: 'No plan yet' | 'Not started' | 'In progress' | 'Done'; proof_title: string
   links: { kind: string; text: string; href: string }[]
 }
-export type Blank = { id: string; title: string; section: string; placeholders: string[] }
 export type Ambient = {
   thought: { label: string; text: string; by: string; picked: 'claude' | 'rules' }
   weather: { temp: number; hi: number; lo: number; city: string; sky: string; icon: 'sun' | 'moon' | 'cloud' | 'rain'; tip: string; live: boolean } | null
@@ -44,7 +45,7 @@ export type Ambient = {
 export type Target = { key: string; label: string; goal: number; value: number; days: number }
 export type TargetPace = Target & { expected: number; pace: string; pace_tone: 'good' | 'warn' | 'muted'; unit: string }
 
-export type Action = { type: string; summary: string; metric_key?: string; metric_amount?: number }
+export type Action = { type: string; summary: string; metric_key?: string; metric_amount?: number; gap?: string }
 
 export type InboxStatus = 'thinking' | 'ready' | 'applied' | 'dismissed' | 'failed' | 'undone' | 'cancelled' | 'queued'
 export type InboxItem = {
@@ -131,35 +132,13 @@ export type Career = {
   goals: Goal[]
 }
 
-export type Seg = { t: string; k?: '' | 'b' | 'fill' | 'i' | 'code' }
-export type Block = { type: 'answer' | 'notes' | 'para' | 'list' | 'table'; paras?: Seg[][]; items?: Seg[][]; head?: string[]; rows?: Seg[][][] }
-export type Content = { blocks: Block[]; follow: { q: string; blocks: Block[] }[]; resources: string[] }
-export type Question = Content & { id: string; title: string; tag: string }
-export type Entry = Content & {
-  id: string; kind: 'q' | 'advice' | 'topic' | 'practice' | 'intro'; title: string; tag: string
-  questions?: Question[]; practice?: { id: string; name: string; idea: Seg[] }[]
-}
-export type PrepDoc = { sections: { id: string; title: string; entries: Entry[] }[] }
-export type ReviewState = { id: number; rating: 'again' | 'shaky' | 'got'; due_on: string; due: boolean }
-export type Prep = {
-  path: string
-  error?: string
-  doc: PrepDoc
-  reviews: Record<string, ReviewState>
-  practice: Record<string, Record<string, boolean>>
-  today: string
-  rateable: number
-  blanks?: Blank[]
-  due_count: number
-  confident: number
-}
-
 export type LearningItem = {
   key: string; goal_key: string; phase: string; kind: 'course' | 'book'; title: string; authors: string; project: string; details: string
   status: 'planned' | 'learning' | 'proof' | 'done'; finished_at: string; proof_url: string; proof_kind: '' | 'project' | 'blog'
 }
 export type LearningState = Pick<LearningItem, 'status' | 'finished_at' | 'proof_url' | 'proof_kind'>
-export type AI = { goal: (Goal & Record<string, unknown>) | null; items: LearningItem[]; next: string; segments: string[] }
+export type LearningPhase = { key: string; title: string; note: string; items: LearningItem[]; proven: number }
+export type AI = { goal: (Goal & Record<string, unknown>) | null; items: LearningItem[]; phases: LearningPhase[]; state: 'Not started' | 'In progress'; next: string; segments: string[] }
 
 export type Pill = {
   has_data: boolean; session_pct: number | null; week_pct: number | null; pct: number; week: boolean
@@ -276,10 +255,6 @@ export const api = {
   addMilestone: (id: number, delta: 1 | -1) => call<Milestone>('POST', `/milestones/${id}/add`, { delta }),
   saveRoutine: (items: RoutineItem[], budget: Budget) => call('PUT', '/routine', { items, budget }),
   logMetric: (key: string, value: number) => call('POST', '/metrics', { key, value }),
-  prep: () => call<Prep>('GET', '/prep'),
-  review: (entry_id: string, rating: string) => call<{ id: number; due_on: string }>('POST', '/prep/reviews', { entry_id, rating }),
-  unreview: (id: number) => call('DELETE', `/prep/reviews/${id}`),
-  practice: (entry_id: string, item: string, done: boolean) => call('POST', '/prep/practice', { entry_id, item, done }),
   ai: () => call<AI>('GET', '/ai'),
   setLearning: (key: string, s: LearningState) => call<LearningItem>('PUT', `/learning/${encodeURIComponent(key)}`, s),
   send: (note: string) => call<{ id: number }>('POST', '/inbox', { note }),
@@ -302,8 +277,6 @@ export const api = {
   pull: (id: string) => call<{ task_id: number }>('POST', '/backlog/pull', { id }),
   deleteTask: (id: number) => call('DELETE', `/tasks/${id}`),
   applicationToday: (id: number) => call<{ task_id: number }>('POST', `/applications/${id}/today`),
-  prepToday: (entry_id: string, title: string) => call<{ task_id: number }>('POST', '/prep/today', { entry_id, title }),
-  prepFill: (entry_id: string, placeholder: string, text: string) => call('POST', '/prep/fill', { entry_id, placeholder, text }),
   learningToday: (key: string) => call<{ task_id: number }>('POST', `/learning/${encodeURIComponent(key)}/today`),
   learningProject: (key: string) => call<Project>('POST', `/learning/${encodeURIComponent(key)}/project`),
   unlock: () => call<{ days: number; need: number }>('GET', '/unlock'),

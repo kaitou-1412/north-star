@@ -4,18 +4,6 @@ import { api, connection, type Pill } from './api'
 // ---------- small pieces ----------
 
 /** True while the media query matches; follows window resizes. */
-export function useMediaQuery(query: string) {
-  const [on, setOn] = useState(() => window.matchMedia(query).matches)
-  useEffect(() => {
-    const mq = window.matchMedia(query)
-    const onChange = () => setOn(mq.matches)
-    onChange()
-    mq.addEventListener('change', onChange)
-    return () => mq.removeEventListener('change', onChange)
-  }, [query])
-  return on
-}
-
 export function Ring({ pct, size, stroke, color = 'var(--accent)', track = 'var(--fill-strong)', tick }: {
   pct: number; size: number; stroke: number; color?: string; track?: string; tick?: number | null
 }) {
@@ -44,7 +32,6 @@ export function Ring({ pct, size, stroke, color = 'var(--accent)', track = 'var(
 export const icons = {
   home: 'M3 11l9-7 9 7M5 10v10h5v-6h4v6h5V10',
   career: 'M4 8h16v11H4zM9 8V5h6v3M4 13h16',
-  prep: 'M5 4h11a3 3 0 0 1 3 3v13H8a3 3 0 0 1-3-3zM5 17a3 3 0 0 1 3-3h11M9 8h6',
   ai: 'M11 3.5l1.7 4.6 4.6 1.7-4.6 1.7-1.7 4.6-1.7-4.6-4.6-1.7 4.6-1.7zM18 14.5l.8 2.2 2.2.8-2.2.8-.8 2.2-.8-2.2-2.2-.8 2.2-.8z',
   health: 'M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z',
   finances: 'M4 19h16M6 16V10M10 16V6M14 16v-4M18 16V8',
@@ -95,12 +82,12 @@ export function shortDate(d: string) {
   return dt.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })
 }
 
-export function CopyButton({ text }: { text: string }) {
+export function CopyButton({ text, label = 'Copy', copied = 'Copied', className = 'link-btn small' }: { text: string; label?: string; copied?: string; className?: string }) {
   const [done, setDone] = useState(false)
   return (
-    <button type="button" className="link-btn small" onClick={() => {
+    <button type="button" className={className} onClick={() => {
       navigator.clipboard?.writeText(text).then(() => { setDone(true); setTimeout(() => setDone(false), 2000) }).catch(() => {})
-    }}>{done ? 'Copied' : 'Copy'}</button>
+    }}>{done ? copied : label}</button>
   )
 }
 
@@ -262,8 +249,7 @@ function ClaudePill() {
 const navItems = [
   { key: 'home', label: 'Home', href: '/', icon: icons.home },
   { key: 'career', label: 'Career', href: '/career', icon: icons.career },
-  { key: 'prep', label: 'Interview prep', href: '/prep', icon: icons.prep, sub: true },
-  { key: 'ai', label: 'AI engineering', href: '/ai', icon: icons.ai, sub: true, soonKey: 'ai' },
+  { key: 'ai', label: 'AI engineering', href: '/ai', icon: icons.ai, sub: true },
   { key: 'projects', label: 'Projects', href: '/projects', icon: icons.projects, sub: true },
   { key: 'health', label: 'Health', href: '/health', icon: icons.health, soon: true },
   { key: 'finances', label: 'Finances', href: '/finances', icon: icons.finances, soon: true },
@@ -271,7 +257,7 @@ const navItems = [
 
 const pinKey = 'north-star.sidebar'
 
-function Nav({ active, appName, aiSoon, peek, onLeave }: { active: string; appName: string; aiSoon: boolean; peek?: boolean; onLeave?: () => void }) {
+function Nav({ active, appName, peek, onLeave }: { active: string; appName: string; peek?: boolean; onLeave?: () => void }) {
   return (
     <nav className={'nav' + (peek ? ' peek' : '')} aria-label="Main" onMouseLeave={onLeave}>
       <div className="brand-row">
@@ -282,7 +268,7 @@ function Nav({ active, appName, aiSoon, peek, onLeave }: { active: string; appNa
           <Link key={n.key} href={n.href} className={'nav-item' + (n.sub ? ' sub' : '')} aria-current={n.key === active ? 'page' : undefined}>
             <Icon d={n.icon} />
             <span className="flex">{n.label}</span>
-            {(n.soon || (n.soonKey === 'ai' && aiSoon)) && <span className="soon">Soon</span>}
+            {n.soon && <span className="soon">Soon</span>}
           </Link>
         ))}
       </div>
@@ -291,21 +277,14 @@ function Nav({ active, appName, aiSoon, peek, onLeave }: { active: string; appNa
   )
 }
 
-export function Layout({ active, appName, aiSoon, children }: { active: string; appName: string; aiSoon: boolean; children: ReactNode }) {
-  const focusPage = active === 'prep'
+export function Layout({ active, appName, children }: { active: string; appName: string; children: ReactNode }) {
   const [pinned, setPinned] = useState(() => {
-    if (window.innerWidth < 1100 || focusPage) return false
+    if (window.innerWidth < 1100) return false
     return localStorage.getItem(pinKey) !== 'hidden'
   })
   const [peek, setPeek] = useState(false)
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined)
   const online = useOnline()
-
-  useEffect(() => {
-    setPeek(false)
-    if (focusPage) setPinned(false)
-    else if (window.innerWidth >= 1100) setPinned(localStorage.getItem(pinKey) !== 'hidden')
-  }, [focusPage])
 
   // Below 1100 px the sidebar is a temporary menu (it stacks above the page or
   // squeezes it), so choosing a page closes it, as a menu would.
@@ -320,10 +299,10 @@ export function Layout({ active, appName, aiSoon, children }: { active: string; 
       const next = !p
       // Only a wide window's choice is remembered: closing the temporary menu
       // in a narrow window must not hide the sidebar next time the window is wide.
-      if (!focusPage && window.innerWidth >= 1100) localStorage.setItem(pinKey, next ? 'shown' : 'hidden')
+      if (window.innerWidth >= 1100) localStorage.setItem(pinKey, next ? 'shown' : 'hidden')
       return next
     })
-  }, [focusPage])
+  }, [])
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -344,13 +323,13 @@ export function Layout({ active, appName, aiSoon, children }: { active: string; 
       <button type="button" className="nav-toggle" aria-label={label} title={label + ' (⌘\\)'} onClick={toggle}>
         <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3" /><path d="M9 4v16" /></svg>
       </button>
-      {pinned && <Nav active={active} appName={appName} aiSoon={aiSoon} />}
+      {pinned && <Nav active={active} appName={appName} />}
       {!pinned && (
         <div className="peek-edge" aria-hidden="true"
           onMouseEnter={() => { clearTimeout(timer.current); timer.current = setTimeout(() => setPeek(true), 150) }}
           onMouseLeave={() => clearTimeout(timer.current)} />
       )}
-      {!pinned && peek && <Nav active={active} appName={appName} aiSoon={aiSoon} peek onLeave={() => setPeek(false)} />}
+      {!pinned && peek && <Nav active={active} appName={appName} peek onLeave={() => setPeek(false)} />}
       <main className="main">
         <div className="topbar"><AppearanceMenu /><ClaudePill /></div>
         {!online && <OfflineBanner />}

@@ -161,7 +161,6 @@ export default function Career() {
                     <button type="button" className="circle-btn" disabled={disabled} aria-label={`Log one more ${m.unit || 'step'} for ${m.label}`} title={`Log one more ${m.unit || 'step'}`}
                       onClick={() => act(() => api.addMilestone(m.id, 1), { where: 'prep', text: `Logged 1 ${m.unit || 'step'}. ${m.label}: ${fmtN(m.value + 1)} of ${fmtN(m.total)}.`, undo: () => api.addMilestone(m.id, -1).then(refresh) })}>+</button>
                   )}
-                  {m.kind === 'prep' && <Link href="/prep" className="link-btn small" style={{ textDecoration: 'none', display: 'inline-flex', alignItems: 'center' }}>Practise</Link>}
                   {m.kind === 'project' && m.href && <Link href={m.href} className="link-btn small" style={{ textDecoration: 'none', display: 'inline-flex', alignItems: 'center' }}>{m.link_label || 'Open project'}</Link>}
                 </div>
               )
@@ -187,7 +186,7 @@ function GoalCard({ g }: { g: Goal }) {
   return (
     <article aria-labelledby={'g-' + g.key} className="card goal">
       <div className="stack" style={{ gap: 4 }}>
-        <span className="small-label" style={{ color: g.status === 'soon' ? 'var(--muted)' : undefined }}>{[label, g.status === 'soon' ? 'Soon' : '', g.when].filter(Boolean).join(' · ')}</span>
+        <span className="small-label" style={{ color: g.measure === 'proof' && g.when === 'Not started' ? 'var(--muted)' : undefined }}>{[label, g.when].filter(Boolean).join(' · ')}</span>
         <h3 id={'g-' + g.key}>{g.title}</h3>
         {g.detail && <span className="detail">{g.detail}</span>}
       </div>

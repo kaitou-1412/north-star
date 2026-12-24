@@ -48,19 +48,18 @@ type ReviewState struct {
 	Rating string `json:"rating"`
 	DueOn  string `json:"due_on"` // YYYY-MM-DD
 	Due    bool   `json:"due"`    // due today or earlier
+	Gap    string `json:"gap"`
 }
 
-// Prep is everything the Interview prep page needs.
+// Prep is the question bank with its latest ratings.
 type Prep struct {
-	Path      string                     `json:"path"`
-	Doc       prep.Doc                   `json:"doc"`
-	Reviews   map[string]ReviewState     `json:"reviews"`
-	Practice  map[string]map[string]bool `json:"practice"`
-	Today     string                     `json:"today"`
-	Rateable  int                        `json:"rateable"`
-	Blanks    []prep.Blank               `json:"blanks"` // answers that still need your facts
-	DueCount  int                        `json:"due_count"`
-	Confident int                        `json:"confident"`
+	Path      string                 `json:"path"`
+	Doc       prep.Doc               `json:"doc"`
+	Reviews   map[string]ReviewState `json:"reviews"`
+	Rateable  int                    `json:"rateable"`
+	Blanks    []prep.Blank           `json:"blanks"` // answers that still need your facts
+	DueCount  int                    `json:"due_count"`
+	Confident int                    `json:"confident"`
 }
 
 func reviewStates(s *store.Store, latest map[string]store.Review) map[string]ReviewState {
@@ -68,7 +67,7 @@ func reviewStates(s *store.Store, latest map[string]store.Review) map[string]Rev
 	out := map[string]ReviewState{}
 	for id, r := range latest {
 		d := r.DueOn()
-		out[id] = ReviewState{ID: r.ID, Rating: r.Rating, DueOn: d, Due: d != "" && d <= today}
+		out[id] = ReviewState{ID: r.ID, Rating: r.Rating, DueOn: d, Due: d != "" && d <= today, Gap: r.Gap}
 	}
 	return out
 }
@@ -91,7 +90,7 @@ func rateableIDs(d prep.Doc) map[string][]string {
 	return out
 }
 
-// BuildPrep assembles the Interview prep page.
+// BuildPrep reads the question bank and its ratings.
 func BuildPrep(ctx context.Context, s *store.Store, files *PrepFiles) (Prep, error) {
 	path, _ := s.Setting(ctx, "prep_file", "")
 	doc, err := files.Load(path)
@@ -102,11 +101,7 @@ func BuildPrep(ctx context.Context, s *store.Store, files *PrepFiles) (Prep, err
 	if err != nil {
 		return Prep{}, err
 	}
-	practice, err := s.PracticeDone(ctx)
-	if err != nil {
-		return Prep{}, err
-	}
-	p := Prep{Path: path, Doc: doc, Reviews: reviewStates(s, latest), Practice: practice, Today: s.Today(), Blanks: prep.Blanks(doc)}
+	p := Prep{Path: path, Doc: doc, Reviews: reviewStates(s, latest), Blanks: prep.Blanks(doc)}
 	for _, ids := range rateableIDs(doc) {
 		for _, id := range ids {
 			p.Rateable++

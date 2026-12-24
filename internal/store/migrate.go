@@ -15,6 +15,7 @@ var migrations = []func(ctx context.Context, tx *sql.Tx) error{
 	migrateGoalSteps,
 	migrateUsageDays,
 	migrateRoutineDates,
+	migrateReviewGaps,
 }
 
 // migrate applies every migration the database hasn't seen, each in its own transaction.
@@ -154,6 +155,12 @@ func migrateDesignV1(ctx context.Context, tx *sql.Tx) error {
 		}
 	}
 	return nil
+}
+
+// migrateReviewGaps lets a rating say what was missing, so the next session starts there.
+func migrateReviewGaps(ctx context.Context, tx *sql.Tx) error {
+	_, err := tx.ExecContext(ctx, `ALTER TABLE prep_reviews ADD COLUMN gap TEXT NOT NULL DEFAULT ''`)
+	return err
 }
 
 func firstLine(s string) string {

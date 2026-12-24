@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -46,7 +47,7 @@ func TestHandshakeListAndPropose(t *testing.T) {
 		Result struct{ Tools []struct{ Name string } } `json:"result"`
 	}
 	json.Unmarshal([]byte(lines[1]), &list)
-	if len(list.Result.Tools) != 4 {
+	if len(list.Result.Tools) != 5 {
 		t.Fatalf("tools/list: %s", lines[1])
 	}
 	if !strings.Contains(lines[2], "LeetCode daily question") {
@@ -65,3 +66,69 @@ func TestHandshakeListAndPropose(t *testing.T) {
 }
 
 func jsonInt(n int64) string { b, _ := json.Marshal(n); return string(b) }
+
+func TestDrillFromPromptToRatingAndUndo(t *testing.T) {
+	ctx := context.Background()
+	dir := t.TempDir()
+	s, err := store.Open(filepath.Join(dir, "t.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	if err := s.SeedFromFile(ctx, "../../testdata/sample-seed.json"); err != nil {
+		t.Fatal(err)
+	}
+	srv := &Server{Store: s}
+	if _, err := srv.call(ctx, "get_prep", nil); err == nil {
+		t.Error("without a prep file get_prep should say so")
+	}
+	bank := filepath.Join(dir, "prep.md")
+	os.WriteFile(bank, []byte("## 1. System Design\n\n### Q: What is idempotency?\n\n> Same.\n\n**Scenario: The node died**\n\nWhat next?\n"), 0o600)
+	s.SetSetting(ctx, "prep_file", bank)
+
+	get := func(args string) string {
+		out, err := srv.call(ctx, "get_prep", json.RawMessage(args))
+		if err != nil {
+			t.Fatal(err)
+		}
+		b, _ := json.Marshal(out)
+		return string(b)
+	}
+	if got := get(`{}`); !strings.Contains(got, `"scenario":"The node died"`) {
+		t.Fatalf("overview: %s", got)
+	}
+	const id = "system-design/what-is-idempotency"
+	if got := get(`{"query":"node died"}`); !strings.Contains(got, id) {
+		t.Fatalf("query: %s", got)
+	}
+	if got := get(`{"id":"` + id + `"}`); !strings.Contains(got, "What next?") {
+		t.Fatalf("read: %s", got)
+	}
+
+	propose := func(entry, rating string) error {
+		_, err := srv.call(ctx, "propose_changes", json.RawMessage(`{"note":"Drill","rationale":"Done.","actions":[{"type":"rate_question","summary":"Rate it","entry_id":"`+entry+`","rating":"`+rating+`","gap":"mixed up a transaction and an API call"}]}`))
+		return err
+	}
+	if propose("made-up", "shaky") == nil || propose(id, "great") == nil {
+		t.Fatal("an unknown question or rating should be refused")
+	}
+	if err := propose(id, "shaky"); err != nil {
+		t.Fatal(err)
+	}
+	if r, _ := s.LatestReviews(ctx); len(r) != 0 {
+		t.Fatal("nothing is rated before the user approves")
+	}
+	it, _ := s.LatestOpenInbox(ctx)
+	if err := s.ApplyInbox(ctx, it.ID, []int{0}); err != nil {
+		t.Fatal(err)
+	}
+	if got := get(`{}`); !strings.Contains(got, "mixed up a transaction") {
+		t.Fatalf("the gap should be open: %s", got)
+	}
+	if err := s.UndoInbox(ctx, it.ID); err != nil {
+		t.Fatal(err)
+	}
+	if r, _ := s.LatestReviews(ctx); len(r) != 0 {
+		t.Errorf("undo should remove the rating: %+v", r)
+	}
+}

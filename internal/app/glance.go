@@ -58,27 +58,20 @@ func Glance(ctx context.Context, s *store.Store, apps []store.Application) []Goa
 			row.Href = "/ai"
 			items, _ := s.Learning(ctx, g.Key)
 			row.Segs = LearningSegments(items)
-			proven, proof := 0, ""
+			proven := 0
 			for _, it := range items {
 				if it.Status == "done" {
 					proven++
 				}
-				if it.Status == "proof" && proof == "" {
-					proof = it.Title
-				}
 			}
-			row.Measure = fmt.Sprintf("%d of %d proven.", proven, len(items))
-			if proof != "" {
-				if p, ok := s.ProjectForLearning(ctx, firstProofKey(items)); ok {
-					row.Measure += " " + proof + " needs its proof: the " + strings.ToLower(p.Name) + "."
-				} else {
-					row.Measure += " " + proof + " needs its proof."
-				}
-			}
+			row.Measure = fmt.Sprintf("%d of %d proven. Next: %s", proven, len(items), lowerFirst(LearningNext(items)))
+			row.When = LearningState(items)
 		default:
 			continue
 		}
-		row.When = goalWhenShort(g.TargetDate, g.Status, now)
+		if row.When == "" || g.TargetDate != "" {
+			row.When = goalWhenShort(g.TargetDate, now)
+		}
 		out = append(out, row)
 	}
 	days := s.CareerDays(ctx)
@@ -89,16 +82,7 @@ func Glance(ctx context.Context, s *store.Store, apps []store.Application) []Goa
 
 var stageNames = []string{"Drafted", "Applied", "Interviewing", "Offer"}
 
-func firstProofKey(items []store.LearningItem) string {
-	for _, it := range items {
-		if it.Status == "proof" {
-			return it.Key
-		}
-	}
-	return ""
-}
-
-func goalWhenShort(target, status string, now time.Time) string {
+func goalWhenShort(target string, now time.Time) string {
 	if target != "" {
 		if t, err := time.ParseInLocation("2006-01-02", target, now.Location()); err == nil {
 			d := int(t.Sub(now).Hours()/24) + 1
@@ -107,9 +91,6 @@ func goalWhenShort(target, status string, now time.Time) string {
 			}
 			return "Past its date"
 		}
-	}
-	if status == "soon" {
-		return "Not started"
 	}
 	return ""
 }

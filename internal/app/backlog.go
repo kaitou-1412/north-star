@@ -7,7 +7,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/kaitou-1412/north-star/internal/prep"
 	"github.com/kaitou-1412/north-star/internal/store"
 )
 
@@ -25,6 +24,7 @@ type Step struct {
 	MetricAmount float64 `json:"metric_amount,omitempty"`
 	Kind         string  `json:"kind"` // career | prep | ring | project | ai: the top 3 mix sources
 	rank         int
+	about        string // a course or book: any task today that starts with its title covers this step
 }
 
 // goalNames maps a goal key to its short name ("Senior offer").
@@ -113,12 +113,21 @@ func Backlog(ctx context.Context, s *store.Store, files *PrepFiles, freeMin int)
 			Moves: "Applications and follow-ups +1", Why: when, Min: min, MetricKey: "apps", MetricAmount: 1, Kind: "career", rank: rank})
 	}
 
-	// Interview prep: blank answers (resume deep-dives first) and answers due for review.
+	todayTasks, err := s.TasksOn(ctx, today)
+	if err != nil {
+		return nil, err
+	}
+	// Prep, practised with Claude: blank answers (resume deep-dives first), then what's due.
+	nextDrill := ""
 	if p, err := BuildPrep(ctx, s, files); err == nil {
-		blanks := prep.Blanks(p.Doc)
-		sort.SliceStable(blanks, func(i, j int) bool {
-			return strings.HasPrefix(blanks[i].Section, "Resume") && !strings.HasPrefix(blanks[j].Section, "Resume")
-		})
+		mine := make([]HomeTask, len(todayTasks))
+		for i, t := range todayTasks {
+			mine[i].Task = t
+		}
+		if q, n := p.Queue(kindDrill), practiceFor(p, mine); n < len(q) {
+			nextDrill = q[n].Name()
+		}
+		blanks := resumeFirst(p.Blanks)
 		if len(blanks) > 0 {
 			b := blanks[0]
 			rank := 70
@@ -126,12 +135,12 @@ func Backlog(ctx context.Context, s *store.Store, files *PrepFiles, freeMin int)
 			if interviewing {
 				rank, why = 85, why+"; you're interviewing"
 			}
-			add(Step{ID: "blank:" + b.ID, Title: "Write your answer: " + b.Title, Area: "Career · Interview prep", Goal: offer,
+			add(Step{ID: "blank:" + b.ID, Title: blankTitle + b.Title, Area: "Career · Interview prep", Goal: offer,
 				Moves: "Interview prep: fills a blank answer", Why: why, Min: 20, Kind: "prep", rank: rank})
 		}
 		if p.DueCount > 0 {
-			add(Step{ID: "due:" + today, Title: fmt.Sprintf("Revise %d due answers out loud", p.DueCount), Area: "Career · Interview prep", Goal: offer,
-				Moves: "Interview prep: keeps answers fresh", Why: "Due today", Min: min(30, 10*p.DueCount), Kind: "prep", rank: 75})
+			add(Step{ID: "due:" + today, Title: "Practise what’s due, with Claude", Area: "Career · Interview prep", Goal: offer,
+				Moves: "Interview prep: keeps answers fresh", Why: plural(p.DueCount, "answer is", "answers are") + " due", Min: min(30, 10*p.DueCount), Kind: "prep", rank: 75})
 		}
 	}
 
@@ -151,13 +160,16 @@ func Backlog(ctx context.Context, s *store.Store, files *PrepFiles, freeMin int)
 		case "dsa":
 			st = Step{Title: "Solve 2 timed DSA problems", Min: 60, MetricAmount: 2}
 		case "design":
-			st = Step{Title: "Answer 2 system design questions out loud", Min: 20, MetricAmount: 2}
+			st = Step{Title: "“What breaks?” design drill, out loud", Min: 15, MetricAmount: 1}
 		default:
 			continue // applications come from the pipeline, project hours from projects
 		}
 		st.ID, st.Area, st.Goal, st.MetricKey, st.Kind = "ring:"+t.Key+":"+today, "Career · Prep", offer, t.Key, "ring"
 		st.Moves = fmt.Sprintf("%s +%g", t.Label, st.MetricAmount)
 		st.Why = fmt.Sprintf("%g behind this week's pace", behind)
+		if t.Key == "design" && nextDrill != "" {
+			st.Why = "Next: " + quoted(nextDrill) + " · " + st.Why
+		}
 		st.rank = 60 + int(behind)*2
 		add(st)
 	}
@@ -177,7 +189,7 @@ func Backlog(ctx context.Context, s *store.Store, files *PrepFiles, freeMin int)
 				Why: "Next chapter of your System project", Min: 120, MetricKey: "project", MetricAmount: 2, Kind: "project", rank: 40})
 		case !pv.HasPlan && pv.ProofFor != "":
 			add(Step{ID: "plan:" + pv.Key, Title: "Draft PLAN.md for the " + strings.ToLower(pv.Name), Area: "Career · AI engineering", Goal: ai,
-				Moves: "Unblocks " + pv.ProofTitle + "’s proof", Why: "The AI path’s open proof", Min: 30, Kind: "project", rank: 45})
+				Moves: "Unblocks " + pv.ProofTitle + "’s proof", Why: "You’ve finished it; this is its proof", Min: 30, Kind: "project", rank: 20})
 		}
 	}
 
@@ -187,25 +199,24 @@ func Backlog(ctx context.Context, s *store.Store, files *PrepFiles, freeMin int)
 		for _, it := range items {
 			if it.Status == "learning" {
 				learning = true
-				add(Step{ID: "learn:" + it.Key + ":" + today, Title: it.Title + ": one session", Area: "Career · AI engineering", Goal: ai,
+				add(Step{ID: "learn:" + it.Key + ":" + today, Title: it.Title + ": one session", Area: "Career · AI engineering", Goal: ai, about: it.Title,
 					Moves: "AI path: keeps " + it.Title + " moving", Why: "In progress", Min: 60, Kind: "ai", rank: 30})
 			}
 		}
-		if !learning {
-			for _, it := range items {
-				if it.Status == "planned" && it.Kind == "course" {
-					add(Step{ID: "start:" + it.Key, Title: "Start " + it.Title, Area: "Career · AI engineering", Goal: ai,
-						Moves: "AI path: first step", Why: "Nothing on the AI path is in progress", Min: 60, Kind: "ai", rank: 25})
-					break
-				}
+		if it := LearningNextItem(items); !learning && it != nil && it.Status == "planned" {
+			title := "Start " + it.Title
+			if it.Kind == "book" {
+				title = "Read " + it.Title + " for 30 minutes"
 			}
+			add(Step{ID: "start:" + it.Key, Title: title, Area: "Career · AI engineering", Goal: ai, about: it.Title,
+				Moves: "AI path: next step", Why: "Nothing on the AI path is in progress", Min: 30, Kind: "ai", rank: 25})
 		}
 	}
 
 	// Leave out what's already in today, then rank.
 	kept := steps[:0]
 	for _, st := range steps {
-		if !s.HasSourceOn(ctx, today, st.ID) {
+		if !s.HasSourceOn(ctx, today, st.ID) && !planned(todayTasks, st) {
 			st.Est = FormatMinutes(st.Min)
 			kept = append(kept, st)
 		}
@@ -222,6 +233,19 @@ func Backlog(ctx context.Context, s *store.Store, files *PrepFiles, freeMin int)
 	}
 	// Mix sources only among steps that fit; the rest follow by urgency.
 	return append(mixTop(fits, 3), later...), nil
+}
+
+// planned reports whether today already has this step, added by hand or by Claude.
+func planned(tasks []store.Task, st Step) bool {
+	for _, t := range tasks {
+		if st.Kind != "ring" && strings.EqualFold(t.Title, st.Title) {
+			return true
+		}
+		if st.about != "" && strings.HasPrefix(t.Title, st.about) {
+			return true
+		}
+	}
+	return false
 }
 
 // mixTop reorders so the first n come from different sources where possible.

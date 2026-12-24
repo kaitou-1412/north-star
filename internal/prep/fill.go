@@ -1,11 +1,5 @@
 package prep
 
-import (
-	"errors"
-	"regexp"
-	"strings"
-)
-
 // Blank is a question whose answer still holds **[…]** fill-ins only the user knows.
 type Blank struct {
 	ID           string   `json:"id"`
@@ -66,61 +60,4 @@ func Blanks(d Doc) []Blank {
 		}
 	}
 	return out
-}
-
-// ErrBlankGone means the placeholder isn't in that question any more (the file was edited): reload.
-var ErrBlankGone = errors.New("that blank isn't in the prep file any more; reload to see the file's version")
-
-var headRe = regexp.MustCompile(`^(#{2,4} |\*\*Q:)`)
-
-var fillRe = regexp.MustCompile(`\*\*\[[^\]]*\]\*\*`)
-
-func norm(s string) string {
-	s = clean(s)
-	s = regexp.MustCompile(`\*\([^)]*\)\*`).ReplaceAllString(s, "")
-	s = strings.NewReplacer("**", "", "Q:", "", "#", "", "`", "").Replace(s)
-	return strings.Join(strings.Fields(strings.ToLower(s)), " ")
-}
-
-// FillIn replaces the **[placeholder]** inside the question titled title with text,
-// touching nothing else in the file. The question's block runs from its heading
-// to the next heading or **Q:** line.
-func FillIn(md, title, placeholder, text string) (string, error) {
-	text = strings.TrimSpace(text)
-	if text == "" {
-		return md, errors.New("write something first")
-	}
-	lines := strings.Split(md, "\n")
-	want := norm(title)
-	start := -1
-	for i, l := range lines {
-		if headRe.MatchString(l) {
-			if h := norm(l); h == want || strings.HasPrefix(h, want) {
-				start = i
-				break
-			}
-		}
-	}
-	if start < 0 {
-		return md, ErrBlankGone
-	}
-	end := len(lines)
-	for i := start + 1; i < len(lines); i++ {
-		if headRe.MatchString(lines[i]) {
-			end = i
-			break
-		}
-	}
-	// The parser shows text through clean(), which rewrites dashes, so compare each
-	// raw **[…]** token in its cleaned form, then replace the raw token itself.
-	want2 := clean("**" + placeholder + "**")
-	for i := start; i < end; i++ {
-		for _, m := range fillRe.FindAllStringIndex(lines[i], -1) {
-			if clean(lines[i][m[0]:m[1]]) == want2 {
-				lines[i] = lines[i][:m[0]] + text + lines[i][m[1]:]
-				return strings.Join(lines, "\n"), nil
-			}
-		}
-	}
-	return md, ErrBlankGone
 }

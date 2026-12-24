@@ -62,7 +62,7 @@ func str(desc string) map[string]any { return map[string]any{"type": "string", "
 var actionSchema = map[string]any{
 	"type": "object",
 	"properties": map[string]any{
-		"type":           map[string]any{"type": "string", "enum": []string{"add_task", "move_task", "complete_task", "update_application", "add_application", "log_metric"}},
+		"type":           map[string]any{"type": "string", "enum": []string{"add_task", "move_task", "complete_task", "update_application", "add_application", "log_metric", "rate_question"}},
 		"summary":        str("One plain sentence shown to the user, e.g. \"Move 'Workflow engine: repo setup' to Saturday\"."),
 		"task_id":        map[string]any{"type": "integer", "description": "move_task, complete_task: the task id from get_today."},
 		"title":          str("add_task: short, concrete task title."),
@@ -83,6 +83,9 @@ var actionSchema = map[string]any{
 		"key":            str("log_metric: a target key from get_goals."),
 		"value":          map[string]any{"type": "number", "description": "log_metric: amount to add."},
 		"date":           str("log_metric: YYYY-MM-DD, default today."),
+		"entry_id":       str("rate_question: the question's id from get_prep."),
+		"rating":         map[string]any{"type": "string", "enum": []string{"again", "shaky", "got"}, "description": "rate_question: again = missed it (back tomorrow), shaky = needed a push (back in 3 days), got = held up under pushback (back in 10 days)."},
+		"gap":            str("rate_question: one line on what was missing, so the next session starts there. Omit when nothing was."),
 	},
 	"required": []string{"type", "summary"},
 }
@@ -91,6 +94,9 @@ var tools = []tool{
 	{"get_today", "Today's date, the ordered task list (with ids, done state, estimates, the goal each moves), the Next up task, the briefing, spare minutes, how far each goal is, and the ranked backlog of next steps (when the plan is done, propose the top ones that fit the spare time; set metric_key and metric_amount from the step).", obj(map[string]any{})},
 	{"get_pipeline", "Open job applications (ids, stage, last touch, next action and date) and which ones need action now.", obj(map[string]any{})},
 	{"get_goals", "Career goals with their measures and next actions, weekly targets with this week's progress, prep milestones, the weekly routine with the time for tasks on each day, and the AI learning path (an item is done only with public proof).", obj(map[string]any{})},
+	{"get_prep", "The user's interview question bank with ratings. No arguments: what to practise next (drill, problem, deep_dive), what's due, open gaps and blank answers. query: find questions by words in the title, scenario or section. id: one question (or a whole deep-dive) with its scenario, model answer and follow-ups. " +
+		"To run a session: open with the scenario, let the user answer, push back on what they actually said one step at a time, and never show the model answer first. Afterwards propose complete_task for today's practice task and rate_question with the gap, in one propose_changes call.",
+		obj(map[string]any{"id": str("A question or deep-dive id."), "query": str("Words to look for, e.g. \"idempotency\" or a scenario title.")})},
 	{"propose_changes", "Store proposed changes for the user to review in the dashboard. Nothing is applied until the user approves. Call exactly once per inbox item.",
 		obj(map[string]any{
 			"inbox_id":  map[string]any{"type": "integer", "description": "The inbox item id from the dashboard's prompt. Omit it in a normal chat: a new item is created and shows on the dashboard's Home page."},
@@ -147,7 +153,7 @@ func (s *Server) handle(ctx context.Context, req request) (any, *rpcError) {
 			"protocolVersion": p.ProtocolVersion,
 			"capabilities":    map[string]any{"tools": map[string]any{}},
 			"serverInfo":      map[string]any{"name": "north-star", "version": s.Version},
-			"instructions":    "Read the user's plan with get_today, get_pipeline and get_goals. Suggest changes only through propose_changes; never claim a change was made.",
+			"instructions":    "Read the user's plan with get_today, get_pipeline and get_goals, and the interview question bank with get_prep (when the user says \"Drill me on: …\", start there). Suggest changes only through propose_changes; never claim a change was made.",
 		}, nil
 	case "ping":
 		return map[string]any{}, nil
@@ -212,6 +218,24 @@ func (s *Server) call(ctx context.Context, name string, args json.RawMessage) (a
 			}
 		}
 		return out, nil
+	case "get_prep":
+		var p struct{ ID, Query string }
+		if len(args) > 0 {
+			if err := json.Unmarshal(args, &p); err != nil {
+				return nil, fmt.Errorf("invalid arguments: %w", err)
+			}
+		}
+		bank, err := app.BuildPrep(ctx, s.Store, s.prepFiles())
+		if err != nil {
+			return nil, err
+		}
+		switch {
+		case p.ID != "":
+			return bank.Read(p.ID)
+		case p.Query != "":
+			return map[string]any{"questions": bank.Search(p.Query)}, nil
+		}
+		return bank.Overview(), nil
 	case "propose_changes":
 		var p struct {
 			InboxID   int64          `json:"inbox_id"`
@@ -221,6 +245,9 @@ func (s *Server) call(ctx context.Context, name string, args json.RawMessage) (a
 		}
 		if err := json.Unmarshal(args, &p); err != nil {
 			return nil, fmt.Errorf("invalid arguments: %w", err)
+		}
+		if err := app.CheckRatings(ctx, s.Store, s.prepFiles(), p.Actions); err != nil {
+			return nil, fmt.Errorf("proposal rejected, fix it and call propose_changes again: %w", err)
 		}
 		if p.InboxID == 0 { // called from an ordinary Claude Code chat
 			if p.Note == "" {

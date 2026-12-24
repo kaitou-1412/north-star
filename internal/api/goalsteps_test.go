@@ -109,36 +109,6 @@ func TestBacklogPullAndUndo(t *testing.T) {
 	}
 }
 
-func TestPrepFillWritesOnlyTheBlank(t *testing.T) {
-	s, h := newServer(t)
-	path := filepath.Join(t.TempDir(), "prep.md")
-	md := "# Prep\n\n## 4. Resume Deep-Dives\n\n### 4.8 Observability\n\n**Q: You say 99.9% uptime — how did you measure it?**\n\n> \"At **[ingress / Istio]** over 30 days.\"\n"
-	os.WriteFile(path, []byte(md), 0o600)
-	s.Store.SetSetting(context.Background(), "prep_file", path)
-	var p app.Prep
-	do(t, h, "GET", "/api/prep", "", &p)
-	if len(p.Blanks) != 1 {
-		t.Fatalf("blanks: %+v", p.Blanks)
-	}
-	bl := p.Blanks[0]
-	if code := do(t, h, "POST", "/api/prep/fill", `{"entry_id":"`+bl.ID+`","placeholder":"`+bl.Placeholders[0]+`","text":"the Istio ingress"}`, nil); code != 200 {
-		t.Fatalf("fill: %d", code)
-	}
-	b, _ := os.ReadFile(path)
-	if string(b) != strings.Replace(md, "**[ingress / Istio]**", "the Istio ingress", 1) {
-		t.Fatalf("file:\n%s", b)
-	}
-	if info, _ := os.Stat(path); info.Mode().Perm() != 0o600 {
-		t.Errorf("permissions changed: %v", info.Mode().Perm())
-	}
-	if code := do(t, h, "POST", "/api/prep/fill", `{"entry_id":"`+bl.ID+`","placeholder":"`+bl.Placeholders[0]+`","text":"again"}`, nil); code != 409 {
-		t.Errorf("filling a gone blank: want 409, got %d", code)
-	}
-	if code := do(t, h, "POST", "/api/prep/today", `{"entry_id":"`+bl.ID+`","title":"`+bl.Title+`"}`, nil); code != 200 {
-		t.Errorf("prep to today: %d", code)
-	}
-}
-
 func TestAmbientWeatherAndThought(t *testing.T) {
 	s, h := newServer(t)
 	var got map[string]any
