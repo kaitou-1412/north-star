@@ -162,10 +162,14 @@ func (s *Store) CloseApplication(ctx context.Context, id int64, reason string) e
 		if err != nil {
 			return fmt.Errorf("application %d: %w", id, err)
 		}
-		a.ClosedAt, a.CloseReason, a.LastTouch = s.Today(), reason, s.Today()
-		a.NextAction, a.NextDate = "", ""
-		return s.SaveApplication(ctx, tx, a)
+		return s.saveClosed(ctx, tx, a, reason)
 	})
+}
+
+func (s *Store) saveClosed(ctx context.Context, q querier, a Application, reason string) error {
+	a.ClosedAt, a.CloseReason, a.LastTouch = s.Today(), reason, s.Today()
+	a.NextAction, a.NextDate = "", ""
+	return s.SaveApplication(ctx, q, a)
 }
 
 // DeleteApplication removes an application (used by undo of an add).

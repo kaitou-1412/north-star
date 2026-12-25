@@ -9,6 +9,8 @@ const targetColors = [
   { color: 'var(--purple)', track: 'var(--purple-track)' },
 ]
 
+const closeLabel: Record<string, string> = { rejected: 'Rejected', withdrew: 'Withdrew', no_reply: 'No reply' }
+
 export default function Home() {
   const { data: h, error, refresh, slow } = useData(api.home)
   const amb = useData(api.ambient)
@@ -593,6 +595,7 @@ function TellClaude({ initial, onChanged, online, targets }: { initial: InboxIte
                   <input type="checkbox" checked={picks[i] ?? true} onChange={() => setPicks(picks.map((v, j) => (j === i ? !v : v)))} />
                   <span className="proposal-text">
                     <span style={{ fontSize: 15 }}>{p.summary}</span>
+                    {p.type === 'close_application' && <span className="meta">Closes as {closeLabel[p.reason ?? ''] ?? p.reason}{p.note ? ` · Adds a note: ${p.note}` : ''}</span>}
                     {p.type === 'rate_question' && p.gap && <span className="meta">To work on: {p.gap}</span>}
                     {p.type === 'add_task' && p.metric_key && (
                       <span className="meta">Counts toward {targets.find((t) => t.key === p.metric_key)?.label ?? p.metric_key} +{fmt(p.metric_amount || 1)} when ticked</span>

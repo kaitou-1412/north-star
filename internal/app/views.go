@@ -375,10 +375,11 @@ type GoalDriver struct {
 	Note  string  `json:"note"`
 }
 
-var openStages = []string{"drafted", "applied", "interviewing", "offer"}
+// OpenStages are the stages an open application moves through, in order.
+var OpenStages = []string{"drafted", "applied", "interviewing", "offer"}
 
 func stageIndex(st string) int {
-	for i, v := range openStages {
+	for i, v := range OpenStages {
 		if v == st {
 			return i
 		}

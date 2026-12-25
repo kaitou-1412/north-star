@@ -12,7 +12,7 @@ import (
 
 // Action is one change Claude proposes. Only Apply turns it into a write.
 type Action struct {
-	Type    string `json:"type"`    // add_task | move_task | complete_task | update_application | add_application | log_metric | rate_question
+	Type    string `json:"type"`    // add_task | move_task | complete_task | update_application | add_application | log_metric | rate_question | close_application
 	Summary string `json:"summary"` // one line shown to the user
 
 	TaskID   int64  `json:"task_id,omitempty"`
@@ -42,6 +42,8 @@ type Action struct {
 	EntryID string `json:"entry_id,omitempty"`
 	Rating  string `json:"rating,omitempty"` // again | shaky | got
 	Gap     string `json:"gap,omitempty"`
+
+	Reason string `json:"reason,omitempty"` // close_application: one of CloseReasons
 }
 
 func validDate(d string) bool {
@@ -86,6 +88,9 @@ func (s *Store) Validate(ctx context.Context, a Action) error {
 		if _, err := s.ApplicationByID(ctx, s.DB, a.ApplicationID); err != nil {
 			return fmt.Errorf("application %d not found", a.ApplicationID)
 		}
+		if a.Stage != nil && *a.Stage == "closed" {
+			return errors.New("use close_application with a reason to close one")
+		}
 		if a.Stage != nil && !ValidStage(*a.Stage) {
 			return fmt.Errorf("unknown stage %q", *a.Stage)
 		}
@@ -95,6 +100,9 @@ func (s *Store) Validate(ctx context.Context, a Action) error {
 	case "add_application":
 		if a.Company == "" {
 			return errors.New("add_application needs company")
+		}
+		if a.Stage != nil && *a.Stage == "closed" {
+			return errors.New("use close_application with a reason to close one")
 		}
 		if a.Stage != nil && !ValidStage(*a.Stage) {
 			return fmt.Errorf("unknown stage %q", *a.Stage)
@@ -108,6 +116,17 @@ func (s *Store) Validate(ctx context.Context, a Action) error {
 		}
 		if a.Value == 0 {
 			return errors.New("log_metric needs a non-zero value")
+		}
+	case "close_application":
+		app, err := s.ApplicationByID(ctx, s.DB, a.ApplicationID)
+		if err != nil {
+			return fmt.Errorf("application %d not found", a.ApplicationID)
+		}
+		if app.ClosedAt != "" {
+			return fmt.Errorf("%s is already closed", app.Company)
+		}
+		if !validReason(a.Reason) {
+			return fmt.Errorf("close_application: unknown reason %q (%s)", a.Reason, strings.Join(CloseReasons, ", "))
 		}
 	case "rate_question":
 		if a.EntryID == "" {
@@ -197,6 +216,16 @@ func (s *Store) applyOne(ctx context.Context, tx *sql.Tx, a Action) (undoOp, err
 	case "log_metric":
 		id, err := s.LogMetric(ctx, tx, a.Key, a.Value, a.Date, "claude")
 		return undoOp{Kind: "delete_metric", ID: id}, err
+	case "close_application":
+		before, err := s.ApplicationByID(ctx, tx, a.ApplicationID)
+		if err != nil {
+			return undoOp{}, err
+		}
+		after := before
+		if a.Note != nil && strings.TrimSpace(*a.Note) != "" { // on top of the history, never instead of it
+			after.Note = strings.TrimSpace(strings.TrimSpace(*a.Note) + "\n\n" + before.Note)
+		}
+		return undoOp{Kind: "restore_app", ID: before.ID, App: &before}, s.saveClosed(ctx, tx, after, a.Reason)
 	case "rate_question":
 		r, err := s.AddReview(ctx, tx, a.EntryID, a.Rating, a.Gap)
 		return undoOp{Kind: "delete_review", ID: r.ID}, err

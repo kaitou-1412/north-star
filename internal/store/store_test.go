@@ -270,3 +270,46 @@ func TestUsageDaysOnlyGoUp(t *testing.T) {
 		t.Fatalf("%+v %v", d, err)
 	}
 }
+
+func TestProposedCloseKeepsHistoryAndUndoes(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStore(t)
+	apps, _ := s.Applications(ctx)
+	before := apps[0]
+	before.Note = "Met at a conference."
+	if err := s.SaveApplication(ctx, s.DB, before); err != nil {
+		t.Fatal(err)
+	}
+	closeWith := func(reason string) Action {
+		return Action{Type: "close_application", Summary: "Close it", ApplicationID: before.ID, Reason: reason, Note: ptr("Not shortlisted.")}
+	}
+	for name, bad := range map[string]Action{
+		"unknown reason": closeWith("bored"),
+		"unknown id":     {Type: "close_application", Summary: "x", ApplicationID: 999, Reason: "rejected"},
+		"stage closed":   {Type: "update_application", Summary: "x", ApplicationID: before.ID, Stage: ptr("closed")},
+	} {
+		if s.Validate(ctx, bad) == nil {
+			t.Errorf("%s should be refused", name)
+		}
+	}
+	id, _ := s.CreateInbox(ctx, "They said no")
+	if err := s.Propose(ctx, id, "Nothing left to chase.", []Action{closeWith("rejected")}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.ApplyInbox(ctx, id, []int{0}); err != nil {
+		t.Fatal(err)
+	}
+	a, _ := s.ApplicationByID(ctx, s.DB, before.ID)
+	if a.ClosedAt != s.Today() || a.CloseReason != "rejected" || a.Stage != before.Stage || a.NextAction != "" || a.NextDate != "" || a.Note != "Not shortlisted.\n\nMet at a conference." {
+		t.Errorf("closed: %+v", a)
+	}
+	if s.Validate(ctx, closeWith("rejected")) == nil {
+		t.Error("closing twice should be refused")
+	}
+	if err := s.UndoInbox(ctx, id); err != nil {
+		t.Fatal(err)
+	}
+	if a, _ = s.ApplicationByID(ctx, s.DB, before.ID); a != before {
+		t.Errorf("undo: %+v, want %+v", a, before)
+	}
+}
